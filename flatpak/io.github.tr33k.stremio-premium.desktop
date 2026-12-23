@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Stremio Premium
+Comment=Electron-based Stremio client with plugins, themes, and embedded libmpv support
+Exec=stremio-premium %U
+Icon=io.github.tr33k.stremio-premium
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=x-scheme-handler/stremio;
+StartupWMClass=stremio-premium
+Keywords=stremio;streaming;video;media;player;mpv;

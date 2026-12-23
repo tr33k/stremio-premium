@@ -1,0 +1,208 @@
+{
+  "name": "stremio-premium",
+  "version": "1.0.0",
+  "description": "Stremio Premium: a desktop Stremio client with skip intro, player info, maturity ratings, kids profiles, plugins and themes.",
+  "main": "./dist/main.js",
+  "scripts": {
+    "dist": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && node ./copyComponents.js",
+    "watch": "tsc -w",
+    "lint": "eslint -c .eslintrc --ext .ts ./src",
+    "dev": "node -e \"console.clear()\" && npm run dist && npx electron --log-level=3 ./dist/main.js --devtools",
+    "bundle:libmpv": "node ./scripts/bundle-libmpv.js",
+    "build": "npm run dist && npm run bundle:libmpv && electron-builder",
+    "build:linux:x64": "npm run dist && node ./scripts/bundle-libmpv.js --platform linux --arch x64 && electron-builder --linux --x64",
+    "build:linux:arm64": "npm run dist && node ./scripts/bundle-libmpv.js --platform linux --arch arm64 && electron-builder --linux --arm64",
+    "build:mac:x64": "npm run dist && node ./scripts/bundle-libmpv.js --platform mac --arch x64 && electron-builder --mac --x64",
+    "build:mac:arm64": "npm run dist && node ./scripts/bundle-libmpv.js --platform mac --arch arm64 && electron-builder --mac --arm64",
+    "build:win:x64": "npm run dist && node ./scripts/bundle-libmpv.js --platform win --arch x64 && electron-builder --win --x64",
+    "build:win:arm64": "npm run dist && node ./scripts/bundle-libmpv.js --platform win --arch arm64 && electron-builder --win --arm64",
+    "build:win": "npm run dist && node ./scripts/bundle-libmpv.js --platform win && electron-builder --win",
+    "build:flatpak": "bash ./scripts/build-flatpak.sh",
+    "lint:flatpak": "bash ./scripts/lint-flatpak.sh",
+    "flathub:prepare": "node ./scripts/prepare-flathub-pr.js"
+  },
+  "repository": "https://github.com/tr33k/stremio-premium.git",
+  "publish": {
+    "provider": "github",
+    "releaseType": "release"
+  },
+  "author": "tr33k",
+  "contributors": [
+    "REVENGE977 (original developer, https://github.com/REVENGE977)"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/unzipper": "^0.10.11",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.4.0",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@kmamal/sdl": "^0.11.13",
+    "@xhayper/discord-rpc": "^1.3.0",
+    "discord-api-types": "^0.37.119",
+    "electron-libmpv": "github:REVENGE977/electron-libmpv",
+    "marked": "^15.0.7",
+    "p-limit": "^7.2.0",
+    "unzipper": "^0.12.3",
+    "winston": "^3.11.0"
+  },
+  "overrides": {
+    "node-gyp": "^12.1.0",
+    "node-abi": "^4.43.0"
+  },
+  "optionalDependencies": {
+    "dmg-license": "^1.0.11"
+  },
+  "files": [
+    "static/**/*",
+    "!**/node_modules/*",
+    "!**/dist/*",
+    "!**/src/*",
+    "index.html"
+  ],
+  "build": {
+    "appId": "com.tr33k.stremio-premium",
+    "productName": "Stremio Premium",
+    "asar": true,
+    "npmRebuild": false,
+    "icon": "images/icon",
+    "directories": {
+      "output": "release-builds"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "tr33k",
+      "repo": "stremio-premium"
+    },
+    "asarUnpack": [
+      "**/register-scheme/build/Release/*.node",
+      "**/register-scheme/node-addon-api/src/node-api.target.mk",
+      "**/electron-libmpv/build/Release/*.node",
+      "**/electron-libmpv/build/Release/electron-libmpv-helper",
+      "**/@kmamal/sdl/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis"
+        },
+        {
+          "target": "portable"
+        }
+      ],
+      "extraFiles": [
+        {
+          "from": "resources/libmpv/win-${arch}/libmpv-2.dll",
+          "to": "libmpv-2.dll"
+        }
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "pkg"
+      ],
+      "icon": "images/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extraResources": [
+        {
+          "from": "resources/libmpv/mac-${arch}",
+          "to": "libmpv"
+        },
+        {
+          "from": "images/icon.png",
+          "to": "icon.png"
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "tar.gz"
+      ],
+      "icon": "images/icon.png",
+      "category": "AudioVideo",
+      "desktop": {
+        "entry": {
+          "Name": "Stremio Premium",
+          "Comment": "Desktop Stremio client with plugins, themes and embedded libmpv",
+          "Categories": "AudioVideo;Video;Player;",
+          "MimeType": "x-scheme-handler/stremio;",
+          "StartupWMClass": "stremio-premium"
+        }
+      },
+      "extraResources": [
+        {
+          "from": "resources/libmpv/linux-${arch}",
+          "to": "libmpv"
+        },
+        {
+          "from": "images/icon.png",
+          "to": "icon.png"
+        }
+      ],
+      "artifactName": "Stremio-Premium-${version}-linux-${arch}.${ext}",
+      "maintainer": "tr33k <tr33k@users.noreply.github.com>",
+      "synopsis": "Unofficial desktop Stremio client",
+      "description": "Desktop Stremio client with built-in mpv playback, skip intro, media info and profiles. Unofficial; not affiliated with Stremio."
+    },
+    "nsis": {
+      "artifactName": "Stremio-Premium-${version}-win-${arch}-Setup.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "license": "build/license.txt",
+      "installerIcon": "images/icon.ico",
+      "uninstallerIcon": "images/icon.ico",
+      "installerHeaderIcon": "images/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Stremio Premium",
+      "uninstallDisplayName": "Stremio Premium",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh",
+      "menuCategory": "Stremio Premium"
+    },
+    "portable": {
+      "artifactName": "Stremio-Premium-${version}-win-${arch}-Portable.${ext}"
+    },
+    "dmg": {
+      "artifactName": "Stremio-Premium-${version}-mac-${arch}.${ext}"
+    },
+    "pkg": {
+      "artifactName": "Stremio-Premium-${version}-mac-${arch}-Installer.${ext}",
+      "installLocation": "/Applications",
+      "welcome": "build/pkg/welcome.html",
+      "conclusion": "build/pkg/conclusion.html",
+      "license": "build/license.txt",
+      "allowAnywhere": false,
+      "allowCurrentUserHome": false,
+      "isRelocatable": false,
+      "isVersionChecked": false
+    },
+    "deb": {
+      "artifactName": "Stremio-Premium-${version}-linux-${arch}.${ext}",
+      "priority": "optional",
+      "recommends": [
+        "ffmpeg"
+      ]
+    }
+  },
+  "allowScripts": {
+    "electron@41.1.0": true,
+    "electron-winstaller@5.4.0": true,
+    "github:REVENGE977/electron-libmpv#7397ab16a991cb0b88394f72c417edaa0aee8df4": true,
+    "github:REVENGE977/electron-libmpv#c86035bbd9252bd0f98e079bf372bbd16ccf3262": true,
+    "@kmamal/sdl@0.11.13": true
+  }
+}

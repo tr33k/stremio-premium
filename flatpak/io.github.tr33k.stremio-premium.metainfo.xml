@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tr33k.stremio-premium</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Stremio Premium</name>
+  <summary>Community Stremio desktop client with themes, plugins, and libmpv</summary>
+
+  <developer id="io.github.tr33k">
+    <name>tr33k, based on Stremio Enhanced by REVENGE977</name>
+  </developer>
+
+  <description>
+    <p>
+      Stremio Premium is an unofficial, community-developed Electron desktop client for Stremio Web
+      with built-in support for custom themes, JavaScript plugins, and an embedded libmpv player.
+    </p>
+    <ul>
+      <li>Custom themes and a Community Marketplace for installing themes and plugins</li>
+      <li>Embedded libmpv playback with GLSL upscaling shaders, HDR support, chapter markers, thumbnail previews, and live playback statistics</li>
+      <li>Optional Discord Rich Presence integration</li>
+      <li>HTPC-friendly keyboard and controller spatial navigation</li>
+      <li>Built-in local streaming server management and download library support</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.tr33k.stremio-premium.desktop</launchable>
+
+  <url type="homepage">https://github.com/tr33k/stremio-premium</url>
+  <url type="bugtracker">https://github.com/tr33k/stremio-premium/issues</url>
+  <url type="vcs-browser">https://github.com/tr33k/stremio-premium</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#7b5bf5</color>
+    <color type="primary" scheme_preference="dark">#3b2d7a</color>
+  </branding>
+
+  <screenshots>
+    <screenshot type="default">
+      <image type="source" width="1366" height="768">https://raw.githubusercontent.com/tr33k/stremio-premium/main/images/modernglass_preview.png</image>
+      <caption>Stremio Premium running with the Modern Glass community theme</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1479" height="803">https://raw.githubusercontent.com/tr33k/stremio-premium/main/images/amoled_screenshot.png</image>
+      <caption>Home board with AMOLED dark theme</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1479" height="783">https://raw.githubusercontent.com/tr33k/stremio-premium/main/images/settings_screenshot.png</image>
+      <caption>Enhanced settings page for themes, plugins, and player options</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source" width="1479" height="875">https://raw.githubusercontent.com/tr33k/stremio-premium/main/images/communitytab.png</image>
+      <caption>Built-in Community Marketplace for themes and plugins</caption>
+    </screenshot>
+  </screenshots>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="1.3.0" date="2026-03-01">
+      <description>
+        <p>Added embedded libmpv enhancements, HTPC spatial navigation improvements, and Flatpak packaging support.</p>
+      </description>
+    </release>
+  </releases>
+</component>

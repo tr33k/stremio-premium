@@ -1,0 +1,43 @@
+// Helpers for Stremio's player page (route, video element, controls visibility).
+
+export const PLAYER_CONTAINER = '[class*="player-container"]';
+// <player-nav> [back player-button] [player-title-container] [player-button]
+export const PLAYER_NAV = `${PLAYER_CONTAINER} [class*="player-nav"]`;
+
+export function isPlayerRoute(): boolean {
+    const hash = location.hash || "";
+    return hash.startsWith("#/player") || hash.includes("/player/");
+}
+
+// mpv bridge stand-in or the html5 player's video
+export function getVideo(): HTMLVideoElement | null {
+    const bridge = document.getElementById("stremio-shell-bridge-video") as HTMLVideoElement | null;
+    if (bridge) return bridge;
+    return document.querySelector<HTMLVideoElement>(`${PLAYER_CONTAINER} video, video`);
+}
+
+// #/player/<stream>/<transport>/<metaTransport>/<type>/<id>/<videoId> -> last two parts
+export function routeIds(): { id: string; videoId: string } | null {
+    const parts = (location.hash || "").split("?")[0].split("/");
+    if (parts.length < 4) return null;
+    try {
+        return { id: decodeURIComponent(parts[parts.length - 2] || ""), videoId: decodeURIComponent(parts[parts.length - 1] || "") };
+    } catch {
+        return null;
+    }
+}
+
+// imdb id from the route
+export function titleIdFromRoute(): string {
+    const ids = routeIds();
+    if (!ids) return "";
+    return (ids.id.match(/^(tt\d+)/) || ids.videoId.match(/^(tt\d+)/) || [])[1] || "";
+}
+
+// same check Stremio uses to hide its controls (stay visible while dragging a slider)
+export function controlsShown(): boolean {
+    const container = document.querySelector(PLAYER_CONTAINER);
+    if (!container) return false;
+    if (/\bactive-slider-within-/.test(document.documentElement.className)) return true;
+    return !/\boverlayHidden-/.test(container.className);
+}

@@ -1,0 +1,554 @@
+import * as net from 'net';
+import * as crypto from 'crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { basename, join } from 'path';
+import { execFile, spawn } from 'child_process';
+import { getLogger } from '../utils/logger';
+import { IPC_CHANNELS } from '../constants';
+import { systemTool } from '../utils/systemTool';
+import { app, ipcMain, BrowserWindow, shell } from 'electron';
+import { VALID_EXTERNAL_PLAYERS, type ExternalPlayer } from '../interfaces/ExternalPlayerTypes';
+
+const logger = getLogger("ExternalPlayerController");
+
+// mpv ipc: named pipe on windows, socket in our per-user data dir elsewhere
+function mpvSocketPath(): string {
+    return process.platform === 'win32' ? '\\\\.\\pipe\\mpvsocket' : join(app.getPath('userData'), 'mpvsocket');
+}
+const VLC_HTTP_PORT = 9090;
+const VLC_HTTP_PASSWORD = 'stremio';
+
+type LaunchablePlayer = Exclude<ExternalPlayer, 'disabled'>;
+
+// Common install paths per platform
+const PLAYER_PATHS: Record<string, Record<LaunchablePlayer, string[]>> = {
+    win32: {
+        vlc: ['C:\\Program Files\\VideoLAN\\VLC\\vlc.exe', 'C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe'],
+        mpv: ['C:\\Program Files\\mpv\\mpv.exe', 'C:\\Program Files (x86)\\mpv\\mpv.exe'],
+        potplayer: [
+            'C:\\Program Files\\DAUM\\PotPlayer\\PotPlayerMini64.exe',
+            'C:\\Program Files (x86)\\DAUM\\PotPlayer\\PotPlayerMini.exe',
+            'C:\\Program Files\\DAUM\\PotPlayer\\PotPlayer64.exe',
+            'C:\\Program Files (x86)\\DAUM\\PotPlayer\\PotPlayer.exe',
+        ],
+    },
+    darwin: {
+        vlc: ['/Applications/VLC.app/Contents/MacOS/VLC'],
+        mpv: ['/Applications/mpv.app/Contents/MacOS/mpv', '/usr/local/bin/mpv', '/opt/homebrew/bin/mpv'],
+        potplayer: [],
+    },
+    linux: {
+        vlc: ['/usr/bin/vlc'],
+        mpv: ['/usr/bin/mpv'],
+        potplayer: [],
+    },
+};
+
+interface PlayerStatus {
+    position: number;
+    duration?: number;
+    state: 'playing' | 'paused' | 'stopped';
+}
+
+interface ActiveSession {
+    player: LaunchablePlayer;
+    streamUrl: string;
+    launchedAt: number;
+    watchLaterDir: string;
+    lastPosition: number | null;
+    lastDuration: number | null;
+}
+
+const M3U_DATA_URI_PREFIX = 'data:application/octet-stream;charset=utf-8;base64,';
+
+let pollInterval: ReturnType<typeof setInterval> | null = null;
+let activeChild: ReturnType<typeof spawn> | null = null;
+let activeSession: ActiveSession | null = null;
+
+function resolveExecutablePath(rawPath: string): string {
+    if (process.platform !== 'darwin') return rawPath;
+    try {
+        if (rawPath.toLowerCase().endsWith('.app') && existsSync(rawPath) && statSync(rawPath).isDirectory()) {
+            const macOsDir = join(rawPath, 'Contents', 'MacOS');
+            if (existsSync(macOsDir) && statSync(macOsDir).isDirectory()) {
+                const appBase = basename(rawPath, '.app').toLowerCase();
+                const entries = readdirSync(macOsDir).filter((name) => {
+                    try {
+                        return statSync(join(macOsDir, name)).isFile();
+                    } catch {
+                        return false;
+                    }
+                });
+                const preferred = entries.find((name) => name.toLowerCase() === appBase) ?? entries[0];
+                if (preferred) {
+                    return join(macOsDir, preferred);
+                }
+            }
+        }
+    } catch {
+        // Fall back to rawPath if inspection fails
+    }
+    return rawPath;
+}
+
+export function openExternalUrlOrPlaylist(rawUrl: string): void {
+    if (rawUrl.startsWith(M3U_DATA_URI_PREFIX)) {
+        try {
+            const encoded = rawUrl.slice(M3U_DATA_URI_PREFIX.length);
+            const playlist = Buffer.from(encoded, 'base64').toString('utf8');
+            if (!playlist.trimStart().startsWith('#EXTM3U')) {
+                logger.warn('Rejected invalid M3U data URI playlist.');
+                return;
+            }
+            const playlistPath = join(app.getPath('temp'), 'stremio-premium-playlist.m3u');
+            writeFileSync(playlistPath, playlist, 'utf8');
+            shell.openPath(playlistPath).then((errMsg) => {
+                if (errMsg) logger.warn(`Failed to open external playlist: ${errMsg}`);
+            }).catch((err) => {
+                logger.warn(`Failed to open external playlist: ${err}`);
+            });
+        } catch (err) {
+            logger.warn(`Failed to decode external M3U playlist: ${err}`);
+        }
+        return;
+    }
+
+    shell.openExternal(rawUrl).catch((err) => {
+        logger.warn(`Failed to open external URL '${rawUrl}': ${err}`);
+    });
+}
+
+function findPlayerPath(player: LaunchablePlayer): string | null {
+    const paths = PLAYER_PATHS[process.platform]?.[player] ?? [];
+    return paths.find(p => existsSync(p)) ?? null;
+}
+
+function getWatchLaterDir(): string {
+    const dir = join(app.getPath('userData'), 'mpv-watch-later');
+    if (!existsSync(dir)) {
+        mkdirSync(dir, { recursive: true });
+    }
+    return dir;
+}
+
+function formatHms(totalSeconds: number): string {
+    const sec = Math.max(0, Math.floor(totalSeconds));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function parseWatchLaterStart(content: string): number | null {
+    for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (line.startsWith('start=')) {
+            const val = Number.parseFloat(line.slice('start='.length));
+            if (Number.isFinite(val) && val >= 0) {
+                return val;
+            }
+        }
+    }
+    return null;
+}
+
+function readMpvWatchLaterPosition(watchLaterDir: string, streamUrl: string, launchedAt: number): number | null {
+    if (!existsSync(watchLaterDir)) return null;
+
+    // MPV names watch-later files as uppercase MD5 of the path/URL.
+    // not for security, mpv names its watch-later files by md5
+    const md5Name = crypto.createHash('md5').update(streamUrl).digest('hex').toUpperCase(); // NOSONAR
+    const directPath = join(watchLaterDir, md5Name);
+
+    const tryReadAndCleanup = (filePath: string): number | null => {
+        try {
+            const content = readFileSync(filePath, 'utf8');
+            const pos = parseWatchLaterStart(content);
+            try { unlinkSync(filePath); } catch { /* ignore */ }
+            return pos;
+        } catch {
+            return null;
+        }
+    };
+
+    if (existsSync(directPath)) {
+        const pos = tryReadAndCleanup(directPath);
+        if (pos !== null) {
+            logger.info(`Read MPV watch-later position from ${md5Name}: ${pos.toFixed(1)}s`);
+            return pos;
+        }
+    }
+
+    // Fallback: scan watch-later directory for the newest file modified after launch
+    try {
+        const entries = readdirSync(watchLaterDir)
+            .map((name) => {
+                const full = join(watchLaterDir, name);
+                try {
+                    const st = statSync(full);
+                    return st.isFile() ? { full, mtimeMs: st.mtimeMs } : null;
+                } catch {
+                    return null;
+                }
+            })
+            .filter((e): e is { full: string; mtimeMs: number } => e !== null && e.mtimeMs >= launchedAt - 2000)
+            .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+        for (const entry of entries) {
+            const pos = tryReadAndCleanup(entry.full);
+            if (pos !== null) {
+                logger.info(`Read MPV watch-later position from fallback file: ${pos.toFixed(1)}s`);
+                return pos;
+            }
+        }
+    } catch (err) {
+        logger.warn(`Failed scanning MPV watch-later dir: ${err}`);
+    }
+
+    return null;
+}
+
+function readPotPlayerPosition(streamUrl: string): Promise<number | null> {
+    if (process.platform !== 'win32') return Promise.resolve(null);
+
+    return new Promise((resolve) => {
+        // Check PotPlayer's INI files first (portable or AppData)
+        const appData = process.env.APPDATA || '';
+        const iniCandidates = [
+            join(appData, 'PotPlayerMini64', 'PotPlayerMini64.ini'),
+            join(appData, 'PotPlayerMini', 'PotPlayerMini.ini'),
+            join(appData, 'PotPlayer64', 'PotPlayer64.ini'),
+            join(appData, 'PotPlayer', 'PotPlayer.ini'),
+        ];
+
+        for (const iniPath of iniCandidates) {
+            if (!existsSync(iniPath)) continue;
+            try {
+                const raw = readFileSync(iniPath, 'utf16le');
+                const text = raw.includes('[RememberFiles]') ? raw : readFileSync(iniPath, 'utf8');
+                const sectionMatch = text.match(/\[RememberFiles\]([\s\S]*?)(\r?\n\[|$)/i);
+                if (sectionMatch) {
+                    const lines = sectionMatch[1].split(/\r?\n/);
+                    for (const line of lines) {
+                        if (line.includes(streamUrl)) {
+                            // Format varies by PotPlayer version: e.g. 0=123456*<url> or <url>=123456
+                            const msMatch = line.match(/=(\d+)\*/i) || line.match(/=(\d+)\s*$/);
+                            if (msMatch) {
+                                const ms = Number.parseInt(msMatch[1], 10);
+                                if (Number.isFinite(ms) && ms > 0) {
+                                    return resolve(ms / 1000);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch {
+                // ignore INI read failures
+            }
+        }
+
+        // Fallback: check Windows Registry HKCU\Software\DAUM\PotPlayerMini64\RememberFiles
+        const regKeys = [
+            'HKCU\\Software\\DAUM\\PotPlayerMini64\\RememberFiles',
+            'HKCU\\Software\\DAUM\\PotPlayerMini\\RememberFiles',
+            'HKCU\\Software\\DAUM\\PotPlayer64\\RememberFiles',
+        ];
+
+        let idx = 0;
+        const tryNext = () => {
+            if (idx >= regKeys.length) return resolve(null);
+            const key = regKeys[idx++];
+            execFile(systemTool('reg'), ['query', key], { windowsHide: true }, (err, stdout) => {
+                if (!err && stdout) {
+                    for (const line of stdout.split(/\r?\n/)) {
+                        if (line.includes(streamUrl)) {
+                            const match = line.match(/REG_(?:SZ|DWORD)\s{1,16}(\d{1,12})/i) || line.match(/(\d{1,12})\*/);
+                            if (match) {
+                                const ms = Number.parseInt(match[1], 10);
+                                if (Number.isFinite(ms) && ms > 0) {
+                                    return resolve(ms / 1000);
+                                }
+                            }
+                        }
+                    }
+                }
+                tryNext();
+            });
+        };
+        tryNext();
+    });
+}
+
+async function getMpvStatus(): Promise<PlayerStatus | null> {
+    return new Promise((resolve) => {
+        const socket = net.createConnection(mpvSocketPath());
+        const requests = [
+            JSON.stringify({ command: ['get_property', 'time-pos'], request_id: 1 }),
+            JSON.stringify({ command: ['get_property', 'pause'], request_id: 2 }),
+            JSON.stringify({ command: ['get_property', 'duration'], request_id: 3 }),
+        ];
+        let resolved = false;
+        let position: number | null = null;
+        let paused: boolean | null = null;
+        let duration: number | undefined = undefined;
+        let gotDuration = false;
+        let buffer = '';
+
+        const done = (val: PlayerStatus | null) => {
+            if (!resolved) { resolved = true; resolve(val); socket.destroy(); }
+        };
+
+        const tryResolve = () => {
+            if (position !== null && paused !== null && gotDuration) {
+                done({ position, duration, state: paused ? 'paused' : 'playing' });
+            }
+        };
+
+        socket.on('connect', () => requests.forEach(r => socket.write(r + '\n')));
+        socket.on('data', (data) => {
+            buffer += data.toString();
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
+            for (const line of lines) {
+                if (!line.trim()) continue;
+                try {
+                    const res = JSON.parse(line);
+                    if (res.request_id === 1 && typeof res.data === 'number') position = res.data;
+                    if (res.request_id === 2 && typeof res.data === 'boolean') paused = res.data;
+                    if (res.request_id === 3) {
+                        gotDuration = true;
+                        if (typeof res.data === 'number' && res.data > 0) duration = res.data;
+                    }
+                    tryResolve();
+                } catch { /* ignore */ }
+            }
+        });
+        socket.on('error', () => done(null));
+        setTimeout(() => {
+            if (position !== null && paused !== null) {
+                done({ position, duration, state: paused ? 'paused' : 'playing' });
+            } else {
+                done(null);
+            }
+        }, 1000);
+    });
+}
+
+async function getVlcStatus(): Promise<PlayerStatus | null> {
+    try {
+        const auth = Buffer.from(`:${VLC_HTTP_PASSWORD}`).toString('base64');
+        const res = await fetch(`http://localhost:${VLC_HTTP_PORT}/requests/status.json`, {
+            headers: { Authorization: `Basic ${auth}` }
+        });
+        if (!res.ok) return null;
+        const data = await res.json() as any;
+        if (data.time == null || data.state == null) return null;
+        const duration = typeof data.length === 'number' && data.length > 0 ? data.length : undefined;
+        return { position: data.time, duration, state: data.state };
+    } catch {
+        return null;
+    }
+}
+
+function startPolling(player: LaunchablePlayer, child: ReturnType<typeof spawn>) {
+    if (pollInterval) clearInterval(pollInterval);
+    if (player === 'potplayer') return; // PotPlayer does not expose an HTTP/IPC status socket
+
+    pollInterval = setInterval(async () => {
+        try {
+            if (activeChild !== child) {
+                if (pollInterval) {
+                    clearInterval(pollInterval);
+                    pollInterval = null;
+                }
+                return;
+            }
+
+            const win = BrowserWindow.getAllWindows()[0];
+            if (!win || win.isDestroyed()) return;
+
+            const status = player === 'mpv'
+                ? await getMpvStatus()
+                : await getVlcStatus();
+
+            if (!status) return; // player not ready yet or temporarily unavailable, keep polling
+            if (win.isDestroyed()) return;
+
+            if (activeSession) {
+                if (Number.isFinite(status.position) && status.position >= 0) {
+                    activeSession.lastPosition = status.position;
+                }
+                if (status.duration && Number.isFinite(status.duration) && status.duration > 0) {
+                    activeSession.lastDuration = status.duration;
+                }
+            }
+
+            win.webContents.send(IPC_CHANNELS.EXTERNAL_PLAYER_POSITION, status);
+        } catch (err) {
+            logger.warn(`External player polling error: ${err}`);
+        }
+    }, 3000);
+}
+
+export const externalPlayerController = {
+    initIPC: () => {
+        ipcMain.handle(
+            IPC_CHANNELS.LAUNCH_EXTERNAL_PLAYER,
+            (
+                _,
+                player: string,
+                streamUrl: string,
+                customPath?: string,
+                subtitles?: { url: string; lang: string }[],
+                startTime?: number
+            ) => {
+                if (!VALID_EXTERNAL_PLAYERS.includes(player as ExternalPlayer) || player === 'disabled') {
+                    logger.error(`Invalid external player: ${player}`);
+                    return { success: false, error: `Invalid player: ${player}` };
+                }
+
+                const launchPlayer = player as LaunchablePlayer;
+                const rawPlayerPath = customPath || findPlayerPath(launchPlayer);
+                const playerPath = rawPlayerPath ? resolveExecutablePath(rawPlayerPath) : null;
+                if (!playerPath) {
+                    logger.error(`${player} not found at any known path.`);
+                    return { success: false, error: `${player} not found. Please install it or set a custom path in settings.` };
+                }
+
+                // kill previous player if still running
+                if (activeChild) {
+                    try {
+                        activeChild.kill();
+                    } catch {
+                        // Ignore kill errors if process already exited
+                    }
+                }
+                if (pollInterval) {
+                    clearInterval(pollInterval);
+                    pollInterval = null;
+                }
+
+                const watchLaterDir = getWatchLaterDir();
+                const resumeSec = typeof startTime === 'number' && Number.isFinite(startTime) && startTime > 5
+                    ? Math.floor(startTime)
+                    : 0;
+
+                let args: string[];
+                if (launchPlayer === 'mpv') {
+                    args = [
+                        streamUrl,
+                        `--input-ipc-server=${mpvSocketPath()}`,
+                        '--save-position-on-quit=yes',
+                        `--watch-later-directory=${watchLaterDir}`,
+                        '--write-filename-in-watch-later-config',
+                    ];
+                    if (resumeSec > 0) {
+                        args.push(`--start=${resumeSec}`);
+                    }
+                    if (subtitles && subtitles.length > 0) {
+                        for (const sub of subtitles) {
+                            args.push(`--sub-file=${sub.url}`);
+                        }
+                    }
+                } else if (launchPlayer === 'vlc') {
+                    args = [
+                        streamUrl,
+                        '--extraintf=http',
+                        `--http-password=${VLC_HTTP_PASSWORD}`,
+                        `--http-port=${VLC_HTTP_PORT}`,
+                    ];
+                    if (resumeSec > 0) {
+                        args.push(`--start-time=${resumeSec}`);
+                    }
+                    if (subtitles && subtitles.length > 0) {
+                        for (const sub of subtitles) {
+                            args.push(`--sub-file=${sub.url}`);
+                        }
+                    }
+                } else {
+                    // PotPlayer
+                    args = [streamUrl];
+                    if (resumeSec > 0) {
+                        args.push(`/seek=${formatHms(resumeSec)}`);
+                    }
+                    if (subtitles && subtitles.length > 0 && subtitles[0]?.url) {
+                        args.push(`/sub=${subtitles[0].url}`);
+                    }
+                }
+
+                logger.info(`Launching ${launchPlayer} at ${playerPath} with URL: ${streamUrl}`);
+
+                const session: ActiveSession = {
+                    player: launchPlayer,
+                    streamUrl,
+                    launchedAt: Date.now(),
+                    watchLaterDir,
+                    lastPosition: resumeSec > 0 ? resumeSec : null,
+                    lastDuration: null,
+                };
+                activeSession = session;
+
+                const child = spawn(playerPath, args, { stdio: 'ignore' });
+                child.on('error', (err) => {
+                    logger.error(`Failed to launch ${launchPlayer}: ${err.message}`);
+                });
+
+                activeChild = child;
+
+                child.on('exit', async () => {
+                    // only handle exit if this is still the active child
+                    if (activeChild !== child) return;
+                    activeChild = null;
+                    const finishedSession = activeSession;
+                    activeSession = null;
+                    if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+
+                    let finalPosition: number | null = finishedSession?.lastPosition ?? null;
+                    const finalDuration: number | null = finishedSession?.lastDuration ?? null;
+
+                    if (finishedSession) {
+                        if (finishedSession.player === 'mpv') {
+                            const watchLaterPos = readMpvWatchLaterPosition(
+                                finishedSession.watchLaterDir,
+                                finishedSession.streamUrl,
+                                finishedSession.launchedAt
+                            );
+                            if (watchLaterPos !== null) {
+                                finalPosition = watchLaterPos;
+                            }
+                        } else if (finishedSession.player === 'potplayer') {
+                            const potPos = await readPotPlayerPosition(finishedSession.streamUrl);
+                            if (potPos !== null) {
+                                finalPosition = potPos;
+                            }
+                        }
+                    }
+
+                    logger.info(
+                        `External player (${finishedSession?.player ?? launchPlayer}) closed. ` +
+                        `finalPosition=${finalPosition ?? 'unknown'}s, duration=${finalDuration ?? 'unknown'}s`
+                    );
+
+                    const win = BrowserWindow.getAllWindows()[0];
+                    if (win && !win.isDestroyed()) {
+                        win.webContents.send(IPC_CHANNELS.EXTERNAL_PLAYER_CLOSED, {
+                            player: finishedSession?.player ?? launchPlayer,
+                            position: finalPosition,
+                            duration: finalDuration,
+                        });
+                    }
+                });
+
+                setTimeout(() => startPolling(launchPlayer, child), 2000);
+
+                return { success: true };
+            }
+        );
+
+        ipcMain.handle(IPC_CHANNELS.GET_EXTERNAL_PLAYER_PATHS, () => ({
+            vlc: findPlayerPath('vlc'),
+            mpv: findPlayerPath('mpv'),
+            potplayer: findPlayerPath('potplayer'),
+        }));
+    }
+};

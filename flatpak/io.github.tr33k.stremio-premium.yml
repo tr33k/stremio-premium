@@ -1,0 +1,64 @@
+id: io.github.tr33k.stremio-premium
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '26.08'
+separate-locales: false
+command: stremio-premium
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --device=input
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
+  - --filesystem=xdg-download
+
+modules:
+  - name: stremio-premium
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/stremio-premium
+      - cp -a unpacked/. /app/stremio-premium/
+      - |
+        if command -v patch-electron-desktop-filename >/dev/null 2>&1; then
+          patch-electron-desktop-filename /app/stremio-premium/resources/app.asar
+        fi
+      - install -Dm755 stremio-premium.sh /app/bin/stremio-premium
+      - install -Dm644 io.github.tr33k.stremio-premium.desktop /app/share/applications/io.github.tr33k.stremio-premium.desktop
+      - install -Dm644 io.github.tr33k.stremio-premium.metainfo.xml /app/share/metainfo/io.github.tr33k.stremio-premium.metainfo.xml
+      - install -Dm644 /app/stremio-premium/resources/icon.png /app/share/icons/hicolor/512x512/apps/io.github.tr33k.stremio-premium.png
+    sources:
+      - type: archive
+        only-arches: [x86_64]
+        dest: unpacked
+        strip-components: 1
+        url: https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/stremio-premium-1.0.0.tar.gz
+        sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/tr33k/stremio-premium/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name | endswith(".tar.gz") and (contains("arm64") | not) and (contains("aarch64") | not)) | .browser_download_url
+      - type: archive
+        only-arches: [aarch64]
+        dest: unpacked
+        strip-components: 1
+        url: https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/stremio-premium-1.0.0-arm64.tar.gz
+        sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/tr33k/stremio-premium/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name | endswith(".tar.gz") and (contains("arm64") or contains("aarch64"))) | .browser_download_url
+      - type: file
+        path: stremio-premium.sh
+      - type: file
+        path: io.github.tr33k.stremio-premium.desktop
+      - type: file
+        path: io.github.tr33k.stremio-premium.metainfo.xml
