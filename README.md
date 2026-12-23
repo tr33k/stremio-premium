@@ -6,8 +6,8 @@
 
 The Stremio desktop client, rebuilt for people who care about playback.
 
-[![Release](https://img.shields.io/github/v/release/tr33k/stremio-premium?style=flat-square&color=7B5BF5)](https://github.com/tr33k/stremio-premium/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/tr33k/stremio-premium/total?style=flat-square&color=7B5BF5)](https://github.com/tr33k/stremio-premium/releases)
+[![Release](https://img.shields.io/github/v/release/tr33k/stremio-premium?style=flat-square&color=7B5BF5&cacheSeconds=3600)](https://github.com/tr33k/stremio-premium/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/tr33k/stremio-premium/total?style=flat-square&color=7B5BF5&cacheSeconds=3600)](https://github.com/tr33k/stremio-premium/releases)
 [![License](https://img.shields.io/badge/license-MIT-7B5BF5?style=flat-square)](LICENSE.md)
 [![Platforms](https://img.shields.io/badge/windows%20·%20macos%20·%20linux-7B5BF5?style=flat-square)](https://github.com/tr33k/stremio-premium/releases/latest)
 
