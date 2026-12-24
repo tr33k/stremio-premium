@@ -28,9 +28,9 @@ export const OVERLAY_CSS = `
             height: 2.1rem;
             padding: 0 0.9rem;
             border-radius: 999px;
-            background: rgba(0, 0, 0, 0.45);
+            /* no backdrop blur: it gets redone for every video frame */
+            background: rgba(0, 0, 0, 0.6);
             border: 1px solid rgba(255, 255, 255, 0.12);
-            backdrop-filter: blur(8px);
             font-size: 0.85rem;
             font-weight: 600;
             font-variant-numeric: tabular-nums;

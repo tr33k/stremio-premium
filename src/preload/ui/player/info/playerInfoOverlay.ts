@@ -9,7 +9,7 @@ import { isEmbeddedMpvEnabled } from "../../mpvShellBridge";
 import { requestPlaybackStats } from "../statsOverlay";
 import { pluginPlayerAPI } from "../../../api/pluginPlayerApi";
 import { createFeatureLoop } from "../featureLoop";
-import { PLAYER_CONTAINER, controlsShown, getVideo, isPlayerRoute } from "../playerPage";
+import { controlsShown, getPlayerContainer, getVideo, isPlayerRoute } from "../playerPage";
 import { ContainerInfo, probeContainer } from "./containerProbe";
 import { EMPTY_NET, NetInfo, StreamInfo, readNetInfo, readStreamInfo } from "./streamData";
 import { ProbeState, channelsLabel, formatClock, languageName, mediaChips } from "./labels";
@@ -18,6 +18,7 @@ import { AUDIO_ICON, OVERLAY_CSS, ROOT_ID, SUB_ICON } from "./styles";
 const STYLE_ID = "enhanced-player-info-styles";
 const TICK_MS = 500;
 const NET_POLL_MS = 1000; // Stremio updates stats every 5s
+const NET_POLL_HIDDEN_MS = 5000; // nobody is looking
 const META_POLL_MS = 5000;
 const PROBE_RETRIES = 20; // torrents can take a while to get the first pieces
 const PROBE_RETRY_MS = 2000;
@@ -143,6 +144,10 @@ function getRoot(): HTMLElement {
     return root;
 }
 
+function setText(el: Element, text: string): void {
+    if (el.textContent !== text) el.textContent = text;
+}
+
 function renderTop(root: HTMLElement, video: HTMLVideoElement | null): void {
     // peers · speed, same as Stremio's stats panel
     const pill = root.querySelector<HTMLElement>(".epi-net-group")!;
@@ -152,21 +157,26 @@ function renderTop(root: HTMLElement, video: HTMLVideoElement | null): void {
     else if (net.speed !== null) parts.push(`${(net.speed / 1e6).toFixed(2)} MB/s`);
     pill.hidden = parts.length === 0;
     root.querySelector<HTMLElement>(".epi-vsep")!.hidden = pill.hidden;
-    root.querySelector(".epi-net")!.innerHTML = parts.map(escapeHtml).join('<span class="epi-sep"> · </span>');
+    const netEl = root.querySelector<HTMLElement>(".epi-net")!;
+    const netKey = parts.join("|");
+    if (netEl.dataset.value !== netKey) {
+        netEl.dataset.value = netKey;
+        netEl.innerHTML = parts.map(escapeHtml).join('<span class="epi-sep"> · </span>');
+    }
     const dot = root.querySelector<HTMLElement>(".epi-dot")!;
     dot.classList.toggle("dead", net.peers === 0);
     dot.classList.toggle("weak", net.peers !== null && net.peers > 0 && net.peers < 5);
 
     // clock · ends at (takes playback speed into account)
     const now = new Date();
-    root.querySelector(".epi-time")!.textContent = formatClock(now);
+    setText(root.querySelector(".epi-time")!, formatClock(now));
     const duration = Number(video?.duration || 0);
     const time = Number(video?.currentTime || 0);
     const rate = Number(video?.playbackRate || mpvStats?.speed || 1) || 1;
     const ends = root.querySelector<HTMLElement>(".epi-ends")!;
-    ends.textContent = Number.isFinite(duration) && duration > 0 && duration >= time
+    setText(ends, Number.isFinite(duration) && duration > 0 && duration >= time
         ? `· Ends ${formatClock(new Date(now.getTime() + ((duration - time) / rate) * 1000))}`
-        : "";
+        : "");
 }
 
 function trackChips(): string[] {
@@ -236,7 +246,7 @@ let controlsObserver: MutationObserver | null = null;
 
 // react right when Stremio shows/hides its controls instead of on the next tick
 function watchControls(): void {
-    const playerContainer = document.querySelector(PLAYER_CONTAINER);
+    const playerContainer = getPlayerContainer();
     if (playerContainer === watchedContainer) return;
     controlsObserver?.disconnect();
     watchedContainer = playerContainer;
@@ -290,17 +300,17 @@ function tick(): void {
         lastMetaPoll = now;
         void loadStreamInfo();
     }
-    // keep numbers fresh so they're there when the controls show
-    if (now - lastNetPoll > NET_POLL_MS) {
-        lastNetPoll = now;
-        void pollNetwork();
-    }
-
     const root = getRoot();
     watchControls();
     const controlsVisible = controlsShown();
     const video = getVideo();
     const paused = !!video && video.paused && Number(video.currentTime) > 0;
+
+    // still polled while hidden so there's something to show right away
+    if (now - lastNetPoll > (controlsVisible || paused ? NET_POLL_MS : NET_POLL_HIDDEN_MS)) {
+        lastNetPoll = now;
+        void pollNetwork();
+    }
 
     applyControls(root, controlsVisible, video);
     root.classList.toggle("show-card", paused);

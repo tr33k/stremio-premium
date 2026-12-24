@@ -34,9 +34,22 @@ export function titleIdFromRoute(): string {
     return (ids.id.match(/^(tt\d+)/) || ids.videoId.match(/^(tt\d+)/) || [])[1] || "";
 }
 
+// The player polls run several times a second, so remember the element instead of
+// searching the whole page each time. Looked up again once it leaves the page.
+function cachedQuery(selector: string): () => HTMLElement | null {
+    let el: HTMLElement | null = null;
+    return () => {
+        if (!el?.isConnected) el = document.querySelector<HTMLElement>(selector);
+        return el;
+    };
+}
+
+export const getPlayerContainer = cachedQuery(PLAYER_CONTAINER);
+export const getSeekSlider = cachedQuery('[class*="seek-bar-container-"] [class*="slider-container-"]');
+
 // same check Stremio uses to hide its controls (stay visible while dragging a slider)
 export function controlsShown(): boolean {
-    const container = document.querySelector(PLAYER_CONTAINER);
+    const container = getPlayerContainer();
     if (!container) return false;
     if (/\bactive-slider-within-/.test(document.documentElement.className)) return true;
     return !/\boverlayHidden-/.test(container.className);

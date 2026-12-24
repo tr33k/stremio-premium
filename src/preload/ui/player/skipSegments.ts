@@ -12,7 +12,7 @@ import { getLogger } from "../../../utils/logger";
 import { IPC_CHANNELS, STORAGE_KEYS } from "../../../constants";
 import { readFlag, writeFlag } from "../../../utils/flags";
 import { createFeatureLoop } from "./featureLoop";
-import { getVideo, isPlayerRoute, routeIds } from "./playerPage";
+import { getSeekSlider, getVideo, isPlayerRoute, routeIds } from "./playerPage";
 import { getChapters } from "./chapterMarkers";
 import { ipcRenderer } from "electron";
 import { readStreamInfo } from "./info/streamData";
@@ -570,15 +570,19 @@ function showButton(segment: Segment, time: number, duration: number): void {
     const progress = end > segment.start ? Math.min(1, (time - segment.start) / (end - segment.start)) : 0;
     const bar = button.querySelector<HTMLElement>(".enhanced-skip-progress");
     if (bar) bar.style.width = `${(progress * 100).toFixed(1)}%`;
-    document.getElementById(WRAP_ID)?.classList.add("visible");
+    const wrap = document.getElementById(WRAP_ID);
+    if (wrap && !wrap.classList.contains("visible")) wrap.classList.add("visible");
 }
 
 function hideButton(): void {
-    document.getElementById(WRAP_ID)?.classList.remove("visible");
+    // only when it's there: remove() touches the attribute even if nothing changes,
+    // and that wakes every observer on the page
+    const wrap = document.getElementById(WRAP_ID);
+    if (wrap?.classList.contains("visible")) wrap.classList.remove("visible");
 }
 
 function renderMarkers(duration: number): void {
-    const slider = document.querySelector<HTMLElement>('[class*="seek-bar-container-"] [class*="slider-container-"]');
+    const slider = getSeekSlider();
     const existing = document.getElementById(OVERLAY_ID);
     if (!slider || !segments.length || !(duration > 0)) {
         existing?.remove();

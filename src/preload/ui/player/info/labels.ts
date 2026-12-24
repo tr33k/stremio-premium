@@ -12,8 +12,11 @@ export function formatBytes(bytes: number): string {
     return `${value >= 100 || i === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[i]}`;
 }
 
+// toLocaleTimeString builds a new formatter on every call, which is slow
+const clockFormat = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
+
 export function formatClock(date: Date): string {
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return clockFormat.format(date);
 }
 
 export function videoCodecLabel(raw: string): string {

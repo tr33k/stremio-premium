@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Lighter player: fixed the subtitles menu redrawing its size buttons about 60 times a second while open, and cut most of the repeated page searches during playback.
+- Peers and speed are checked every 5 seconds while the player controls are hidden, still every second when you can see them.
+- Linux .deb: installs the ALSA sound library it needs.
+
 ## 1.0.0
 
 The first release of Stremio Premium. Everything Stremio does, plus:
