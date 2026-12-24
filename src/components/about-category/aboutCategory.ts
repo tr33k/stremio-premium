@@ -11,7 +11,7 @@ export function getAboutCategoryTemplate(
     vlcCustomPath: string = '',
     mpvCustomPath: string = '',
     potplayerCustomPath: string = '',
-    closeToTray: boolean = true
+    closeToTray: boolean = false
 ): string {
     let template = TemplateCache.load(__dirname, 'about-category');
 
