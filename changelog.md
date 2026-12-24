@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed the video and subtitles loading again, up to three times, when you started watching within a few seconds of opening the app.
+
 ## 1.0.1
 
 Lighter, faster, and a player that looks like it belongs in Stremio.

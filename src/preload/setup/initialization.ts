@@ -2,9 +2,7 @@ import { readdirSync, existsSync } from "fs";
 import { join } from "path";
 import { pathToFileURL } from "url";
 import properties from "../../core/Properties";
-import Helpers from "../../utils/Helpers";
-import logger from "../../utils/logger";
-import { STORAGE_KEYS, FILE_EXTENSIONS, TIMEOUTS } from "../../constants";
+import { STORAGE_KEYS, FILE_EXTENSIONS } from "../../constants";
 import { modController } from "../ui/mod/modController";
 
 export function initializeUserSettings(): void {
@@ -20,13 +18,6 @@ export function initializeUserSettings(): void {
             localStorage.setItem(key, defaultValue);
         }
     }
-}
-
-export function reloadServer(): void {
-    setTimeout(() => {
-        void Helpers._eval(`core.dispatch({ action: 'StreamingServer', args: { action: 'Reload' } });`);
-        logger.info("Stremio streaming server reloaded.");
-    }, TIMEOUTS.SERVER_RELOAD_DELAY);
 }
 
 export function applyUserTheme(): void {

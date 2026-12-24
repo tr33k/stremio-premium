@@ -1,15 +1,11 @@
 import { ipcRenderer } from "electron";
 import Helpers from "../../utils/Helpers";
-import logger from "../../utils/logger";
 import { IPC_CHANNELS } from "../../constants";
+import { connectStreamingServer } from "./serverConnection";
 
 type ServerStatus = "idle" | "preparing" | "ready" | "failed";
 
 const TOAST_ID = "stremio-premium-server-setup";
-
-function reloadStreamingServer(): void {
-    void Helpers._eval(`core.dispatch({ action: 'StreamingServer', args: { action: 'Reload' } });`);
-}
 
 function showStatus(status: ServerStatus, firstSetup: boolean): void {
     document.getElementById(TOAST_ID)?.remove();
@@ -20,10 +16,8 @@ function showStatus(status: ServerStatus, firstSetup: boolean): void {
         if (firstSetup) {
             Helpers.createToast(TOAST_ID, "Streaming server ready", "You can start watching now.", "success", 5000);
         }
-        // server.js takes a sec to start listening, so retry the reconnect twice
-        setTimeout(reloadStreamingServer, 3000);
-        setTimeout(reloadStreamingServer, 8000);
-        logger.info("Built-in streaming server ready; reconnecting.");
+        // server.js takes a sec to start listening
+        connectStreamingServer();
     }
 }
 
