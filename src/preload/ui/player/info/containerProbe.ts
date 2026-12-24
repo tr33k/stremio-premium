@@ -3,7 +3,7 @@
 // streaming server or the stream url.
 //
 // HDR10+ and Atmos aren't in the headers (they're in the bitstream), same for
-// DTS-HD MA vs DTS, so those still come from the release name.
+// DTS-HD MA vs DTS. mpv reports those; without it they come from the release name.
 import { getLogger } from "../../../../utils/logger";
 
 const logger = getLogger("ContainerProbe");

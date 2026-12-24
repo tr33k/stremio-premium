@@ -12,7 +12,7 @@ import { getLogger } from "../../../utils/logger";
 import { IPC_CHANNELS, STORAGE_KEYS } from "../../../constants";
 import { readFlag, writeFlag } from "../../../utils/flags";
 import { createFeatureLoop } from "./featureLoop";
-import { getVideo, isPlayerRoute, routeIds } from "./playerPage";
+import { getSeekSlider, getVideo, isPlayerRoute, routeIds } from "./playerPage";
 import { getChapters } from "./chapterMarkers";
 import { ipcRenderer } from "electron";
 import { readStreamInfo } from "./info/streamData";
@@ -39,11 +39,19 @@ const SNAP_S = 5;
 const REFINE_AHEAD_S = 90;
 // how far from the online time a cut to black can be and still count
 const REFINE_WINDOW_S = 15;
-// while the start is still being checked, hold the button back this long past the
-// online start, so it doesn't pop up and vanish again when the start moves
+// while the start is still being checked, auto-skip waits this long past the online
+// start, so it doesn't cut into the scene before. The button shows right away
 const START_HOLD_S = 8;
 // a skip that lands before a later-refined end gets finished for this long
 const SKIP_FOLLOWUP_MS = 30_000;
+// the player can still report the old position for a moment while it seeks
+const SEEK_SETTLE_MS = 3000;
+const REQUEST_TIMEOUT_MS = 8000;
+const RETRY_DELAYS_MS = [2000, 6000];
+// a chapter named "Opening" that's longer than this is a scene, not a title sequence
+const MAX_CHAPTER_INTRO_S = 300;
+// Stremio puts these in the same corner as the button
+const COVERED_BY = '[class*="menu-layer-"], [class*="next-video-popup-container-"]';
 
 type SegmentKind = "intro" | "recap" | "credits" | "preview";
 
@@ -67,10 +75,16 @@ interface PlaybackTarget {
 }
 
 const LABELS: Record<SegmentKind, string> = {
-    intro: "Skip Intro",
-    recap: "Skip Recap",
-    credits: "Skip Credits",
-    preview: "Skip Preview",
+    intro: "Skip intro",
+    recap: "Skip recap",
+    credits: "Skip credits",
+    preview: "Skip preview",
+};
+const SEGMENT_NAMES: Record<SegmentKind, string> = {
+    intro: "Intro",
+    recap: "Recap",
+    credits: "Credits",
+    preview: "Preview",
 };
 const AUTO_SKIP_KINDS: ReadonlySet<SegmentKind> = new Set(["intro", "recap"]);
 const MARKER_COLORS: Record<SegmentKind, string> = {
@@ -80,8 +94,9 @@ const MARKER_COLORS: Record<SegmentKind, string> = {
     preview: "rgba(190, 190, 190, 0.75)",
 };
 
-const cache = new Map<string, Promise<Segment[]>>();
+const cache = new Map<string, Promise<Segment[] | null>>();
 
+// the player route. Can hold a private stream link, so keep it out of the log
 let currentKey = "";
 let segments: Segment[] = [];
 // what the online lookup returned, before lining it up with the file's chapters
@@ -101,17 +116,18 @@ const refinePending = new Set<string>();
 // last skip, so it can be finished if the end moves later right after
 let lastSkip: { id: string; target: number; at: number } | null = null;
 let lastTime = 0;
-// route the segments were looked up for
-let resolvedHash = "";
-let resolving = false;
+// segment the button is showing
+let shown: Segment | null = null;
 // online lookup done, chapters are the fallback after this
 let lookupDone = false;
 let lookupDoneAt = 0;
-// the player reports the file's chapters a few seconds into a stream. Hold online
-// times back until then (or this long), else an online guess flashes up and gets
-// replaced by the chapters right away. Files without chapters never report any.
-const CHAPTER_WAIT_MS = 8000;
-
+// Chapters come in right after the file opens, which is also when the duration shows up.
+// Hold online times back until then, else an online guess flashes up and gets replaced
+// by the chapters right away. Files without chapters never report any.
+const CHAPTER_WAIT_MS = 1500;
+const CHAPTER_WAIT_MAX_MS = 8000; // the duration never settles on some streams
+let openDuration = 0;
+let openSince = 0;
 
 export function isSkipSegmentsEnabled(): boolean {
     return readFlag(STORAGE_KEYS.SKIP_SEGMENTS, true);
@@ -184,7 +200,7 @@ function targetFromIds(id: string, videoId: string): PlaybackTarget | null {
 async function targetFromCore(): Promise<PlaybackTarget | null> {
     try {
         const state = await Helpers._eval(
-            '(() => { const s = core.getState("player"); return { id: s?.metaItem?.content?.id, videoId: s?.selected?.streamRequest?.path?.id, season: s?.seriesInfo?.season, episode: s?.seriesInfo?.episode }; })()'
+            'core.getState("player").then(s => ({ id: s?.metaItem?.content?.id, videoId: s?.selected?.streamRequest?.path?.id, season: s?.seriesInfo?.season, episode: s?.seriesInfo?.episode }))'
         ) as { id?: string; videoId?: string; season?: number; episode?: number } | null;
         if (!state?.id) return null;
         const target = targetFromIds(state.id, state.videoId || "");
@@ -205,7 +221,11 @@ function toSegments(data: Record<string, unknown>): Segment[] {
         const list = data[kind];
         if (!Array.isArray(list)) continue;
         for (const raw of list) {
-            const startMs = Number(raw?.start_ms);
+            // no start = from the beginning, no end = until the end. Only makes sense for
+            // intros/recaps and credits/previews respectively, else we'd skip the whole thing
+            const atStart = kind === "intro" || kind === "recap";
+            if (atStart ? raw?.end_ms == null : raw?.start_ms == null) continue;
+            const startMs = Number(raw.start_ms ?? 0);
             const endMs = raw?.end_ms == null ? null : Number(raw.end_ms);
             if (!Number.isFinite(startMs) || startMs < 0) continue;
             if (endMs !== null && (!Number.isFinite(endMs) || endMs <= startMs)) continue;
@@ -216,7 +236,7 @@ function toSegments(data: Record<string, unknown>): Segment[] {
 }
 
 async function getJson(url: string): Promise<any | null> {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (res.status === 204 || res.status === 404) return null;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
@@ -299,6 +319,7 @@ function fromChapters(durationS: number): Segment[] {
         const next = chapters[i + 1]?.time;
         const end = next ?? (durationS > 0 ? durationS : null);
         if (end != null && end - chapter.time < 5) return;
+        if ((kind === "intro" || kind === "recap") && (next == null || next - chapter.time > MAX_CHAPTER_INTRO_S)) return;
         result.push({ kind, start: chapter.time, end: next ?? null, exact: true });
     });
     return result;
@@ -340,24 +361,37 @@ function combine(fromWeb: Segment[], fromFile: Segment[], duration: number): Seg
         const n = count[s.kind] ?? 0;
         count[s.kind] = n + 1;
         const id = `${s.kind}#${n}`;
-        return { ...s, ...(s.exact ? {} : refinedTimes.get(id)), id };
+        const moved = { ...s, ...(s.exact ? {} : refinedTimes.get(id)), id };
+        // both ends get checked separately, don't let them cross
+        return moved.end != null && moved.end - moved.start < 5 ? { ...s, id } : moved;
     });
 }
 
+// has the file been open long enough to have reported its chapters?
+function chaptersKnown(duration: number): boolean {
+    const now = Date.now();
+    if (Math.round(duration) !== openDuration) {
+        openDuration = Math.round(duration);
+        openSince = now;
+    }
+    return (openDuration > 0 && now - openSince >= CHAPTER_WAIT_MS) || now - lookupDoneAt >= CHAPTER_WAIT_MAX_MS;
+}
+
 function refreshSegments(duration: number): void {
+    const known = chaptersKnown(duration);
     const chapters = getChapters();
     const sig = `${refineVersion}|${lookupDone}|${online.length}|${Math.round(duration)}|${chapters.map(c => c.time.toFixed(2) + c.title).join(",")}`;
     if (sig === segmentsSig) return;
     segmentsSig = sig;
     const fromFile = fromChapters(duration);
     if (!lookupDone && !fromFile.length) return; // wait for the lookup
-    if (!chapters.length && online.length && Date.now() - lookupDoneAt < CHAPTER_WAIT_MS) {
+    if (!chapters.length && online.length && !known) {
         segmentsSig = ""; // check again next tick
         return;
     }
     segments = combine(online, fromFile, duration);
     if (segments.length) {
-        logger.info(`${segments.length} skip segment(s) for ${currentKey}: ` +
+        logger.info(`${segments.length} skip segment(s) in use: ` +
             segments.map(x => `${x.kind} ${x.start.toFixed(1)}-${x.end?.toFixed(1) ?? "end"}`).join(", "));
     }
 }
@@ -427,10 +461,14 @@ function refineUpcoming(time: number, duration: number): void {
     }
 }
 
-function fetchSegments(target: PlaybackTarget, durationS: number): Promise<Segment[]> {
-    if (!cache.has(target.key)) {
+// null = the lookup failed (as opposed to: nothing found)
+function fetchSegments(target: PlaybackTarget, durationS: number): Promise<Segment[] | null> {
+    // another file of the same episode can be cut differently
+    const cacheKey = `${target.key}|${Math.round(durationS)}`;
+    let request = cache.get(cacheKey);
+    if (!request) {
         const anime = target.param !== "imdb_id" && target.param !== "tmdb_id";
-        const request = (anime ? fromAniSkip(target, durationS) : fromIntroDb(target, durationS))
+        request = (anime ? fromAniSkip(target, durationS) : fromIntroDb(target, durationS))
             // TheIntroDB barely has anime, so an imdb id that maps to anime also tries AniSkip
             .then(async list => (list.length || anime || target.param !== "imdb_id") ? list : fromAniSkip(target, durationS))
             .then(list => {
@@ -439,12 +477,12 @@ function fetchSegments(target: PlaybackTarget, durationS: number): Promise<Segme
             })
             .catch(err => {
                 logger.warn(`Could not load skip segments for ${target.key}: ${err}`);
-                cache.delete(target.key); // retry next time
-                return [] as Segment[];
+                cache.delete(cacheKey);
+                return null;
             });
-        cache.set(target.key, request);
+        cache.set(cacheKey, request);
     }
-    return cache.get(target.key)!;
+    return request;
 }
 
 
@@ -453,72 +491,64 @@ function injectStyles(): void {
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
+        /* same surface, corners and right edge as Stremio's player menus */
         #${WRAP_ID} {
             position: fixed;
-            right: 3rem;
+            right: 4rem;
             bottom: 8.5rem;
             z-index: 10;
             display: flex;
-            align-items: stretch;
             overflow: hidden;
-            border: 2px solid rgba(255, 255, 255, 0.85);
-            border-radius: 0.4rem;
-            background: rgba(20, 20, 20, 0.72);
-            backdrop-filter: blur(6px);
+            border-radius: var(--border-radius, 0.75rem);
+            background: var(--modal-background-color, rgb(12, 38, 35));
             opacity: 0;
-            transform: translateY(8px);
-            transition: opacity 0.25s ease, transform 0.25s ease;
+            visibility: hidden; /* can't be tabbed to while it's away */
+            transition: opacity 0.2s ease, visibility 0.2s;
             pointer-events: none;
         }
         #${WRAP_ID}.visible {
             opacity: 1;
-            transform: none;
+            visibility: visible;
             pointer-events: auto;
+        }
+        /* runs across the button while the segment plays, in its seek bar colour */
+        #${WRAP_ID} .enhanced-skip-run {
+            position: absolute;
+            inset: 0;
+            background: var(--skip-color);
+            opacity: 0.22;
+            transform: translateX(-100%);
+            pointer-events: none;
         }
         #${BUTTON_ID}, #${CLOSE_ID} {
             position: relative;
-            display: inline-flex;
+            display: flex;
             align-items: center;
+            height: 3.5rem;
             border: none;
             background: transparent;
-            color: #fff;
+            color: var(--foreground-color-primary, #fff9eb);
             cursor: pointer;
-            transition: background-color 0.15s ease, color 0.15s ease;
         }
         #${BUTTON_ID} {
-            gap: 0.6rem;
-            padding: 0.75rem 1.4rem;
-            font-size: 1.05rem;
+            padding: 0 0.75rem 0 1.5rem;
+            font-size: 1.1rem;
             font-weight: 600;
-            letter-spacing: 0.02em;
         }
         #${CLOSE_ID} {
-            justify-content: center;
-            padding: 0 0.95rem;
-            border-left: 1px solid rgba(255, 255, 255, 0.35);
-            color: rgba(255, 255, 255, 0.75);
+            padding: 0 1.25rem 0 0.75rem;
+            opacity: 0.6;
         }
         #${BUTTON_ID}:hover, #${BUTTON_ID}:focus-visible,
         #${CLOSE_ID}:hover, #${CLOSE_ID}:focus-visible {
-            background: rgba(255, 255, 255, 0.95);
-            color: #000;
+            background: var(--surface-background-color, rgba(209, 242, 222, 0.09));
+            opacity: 1;
             outline: none;
         }
-        #${BUTTON_ID} svg { width: 1.2rem; height: 1.2rem; fill: currentColor; }
-        #${CLOSE_ID} svg { width: 0.85rem; height: 0.85rem; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
-        #${BUTTON_ID} .enhanced-skip-progress {
-            position: absolute;
-            left: 0;
-            bottom: 0;
-            height: 3px;
-            background: currentColor;
-            opacity: 0.6;
-        }
+        #${CLOSE_ID} svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
     `;
     document.head.appendChild(style);
 }
-
-const SKIP_ICON = '<svg viewBox="0 0 24 24"><path d="M4 5.5v13a1 1 0 0 0 1.55.83L14 13.7v4.8a1 1 0 0 0 1.55.83l9-6.5a1 1 0 0 0 0-1.66l-9-6.5A1 1 0 0 0 14 5.5v4.8L5.55 4.67A1 1 0 0 0 4 5.5z" transform="scale(.9) translate(0 1.3)"/></svg>';
 
 const CLOSE_ICON = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
@@ -533,8 +563,7 @@ function getButton(): HTMLButtonElement {
     button.type = "button";
     button.addEventListener("click", (e) => {
         e.stopPropagation();
-        const segment = activeSegment(lastTime);
-        if (segment) skip(segment);
+        if (shown) skip(shown);
     });
     // don't let space etc. reach the player while the button is focused
     button.addEventListener("keydown", (e) => e.stopPropagation());
@@ -548,37 +577,58 @@ function getButton(): HTMLButtonElement {
     close.innerHTML = CLOSE_ICON;
     close.addEventListener("click", (e) => {
         e.stopPropagation();
-        const segment = activeSegment(lastTime);
-        if (segment?.id) dismissed.add(segment.id);
+        if (shown?.id) dismissed.add(shown.id);
         hideButton();
     });
     close.addEventListener("keydown", (e) => e.stopPropagation());
 
-    wrap.append(button, close);
+    // a mouse click shouldn't move the focus here, the player's shortcuts need it
+    wrap.addEventListener("mousedown", (e) => e.preventDefault());
+
+    const run = document.createElement("span");
+    run.className = "enhanced-skip-run";
+    wrap.append(run, button, close);
     document.body.appendChild(wrap);
     return button;
 }
 
 function showButton(segment: Segment, time: number, duration: number): void {
+    shown = segment;
     const button = getButton();
     const label = LABELS[segment.kind];
     if (button.dataset.label !== label) {
         button.dataset.label = label;
-        button.innerHTML = `${SKIP_ICON}<span>${label}</span><span class="enhanced-skip-progress"></span>`;
+        button.textContent = label;
     }
-    const end = segment.end ?? duration;
-    const progress = end > segment.start ? Math.min(1, (time - segment.start) / (end - segment.start)) : 0;
-    const bar = button.querySelector<HTMLElement>(".enhanced-skip-progress");
-    if (bar) bar.style.width = `${(progress * 100).toFixed(1)}%`;
-    document.getElementById(WRAP_ID)?.classList.add("visible");
+    const wrap = document.getElementById(WRAP_ID);
+    const run = wrap?.querySelector<HTMLElement>(".enhanced-skip-run");
+    if (wrap && run) {
+        const end = segment.end ?? duration;
+        const done = end > segment.start ? Math.min(1, Math.max(0, (time - segment.start) / (end - segment.start))) : 0;
+        // half percent steps are under a pixel, no need to touch the page more often
+        const step = `${segment.kind}:${Math.round(done * 200)}`;
+        if (run.dataset.step !== step) {
+            run.dataset.step = step;
+            run.style.transform = `translateX(${Math.round(done * 200) / 2 - 100}%)`;
+            wrap.style.setProperty("--skip-color", MARKER_COLORS[segment.kind]);
+        }
+    }
+    if (wrap && !wrap.classList.contains("visible")) wrap.classList.add("visible");
 }
 
 function hideButton(): void {
-    document.getElementById(WRAP_ID)?.classList.remove("visible");
+    // only when it's there: remove() touches the attribute even if nothing changes,
+    // and that wakes every observer on the page
+    shown = null;
+    const wrap = document.getElementById(WRAP_ID);
+    if (!wrap?.classList.contains("visible")) return;
+    wrap.classList.remove("visible");
+    // give the keyboard back to the player
+    if (document.activeElement instanceof HTMLElement && wrap.contains(document.activeElement)) document.activeElement.blur();
 }
 
 function renderMarkers(duration: number): void {
-    const slider = document.querySelector<HTMLElement>('[class*="seek-bar-container-"] [class*="slider-container-"]');
+    const slider = getSeekSlider();
     const existing = document.getElementById(OVERLAY_ID);
     if (!slider || !segments.length || !(duration > 0)) {
         existing?.remove();
@@ -598,7 +648,7 @@ function renderMarkers(duration: number): void {
         const end = Math.min(segment.end ?? duration, duration);
         if (end <= segment.start) continue;
         const mark = document.createElement("div");
-        mark.title = LABELS[segment.kind].replace("Skip ", "");
+        mark.title = SEGMENT_NAMES[segment.kind];
         Object.assign(mark.style, {
             position: "absolute",
             left: `${(segment.start / duration) * 100}%`,
@@ -624,6 +674,7 @@ function clearUi(): void {
 function activeSegment(time: number): Segment | null {
     const duration = getVideo()?.duration || 0;
     for (const segment of segments) {
+        if (dismissed.has(segment.id ?? "")) continue; // another one can overlap it
         const end = segment.end ?? (duration > 0 ? duration : Infinity);
         if (time >= segment.start && time < end - MIN_REMAINING_S) return segment;
     }
@@ -662,71 +713,78 @@ function finishSkip(segment: Segment, time: number): boolean {
     return true;
 }
 
-async function loadForCurrentVideo(): Promise<void> {
-    const target = targetFromHash() ?? await targetFromCore();
-    // no id? the file's chapters can still work
-    const key = target?.key ?? `file:${location.hash}`;
-    if (key === currentKey) return;
-
+// forget everything about the current video
+function resetVideo(key = ""): void {
     currentKey = key;
     segments = [];
     online = [];
     segmentsSig = "";
     refinedTimes.clear();
     refinePending.clear();
-    lastSkip = null;
     refineAsked.clear();
+    lastSkip = null;
     mediaUrl = null;
     lookupDone = false;
+    lookupDoneAt = Date.now();
+    openDuration = 0;
     handled.clear();
     dismissed.clear();
     clearUi();
-    if (!target) {
-        lookupDone = true;
-        return;
-    }
+}
 
-    // TheIntroDB matches better with the duration, give it a moment
-    let duration = getVideo()?.duration || 0;
-    for (let i = 0; i < 12 && !(duration > 0); i++) {
-        await new Promise(r => setTimeout(r, 250));
-        duration = getVideo()?.duration || 0;
+const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+// TheIntroDB matches better with the duration, give it a moment. Right after switching
+// episodes the player still has the previous one, so it has to hold still first.
+async function settledDuration(key: string): Promise<number> {
+    let last = 0;
+    for (let waited = 0; waited < 3000 && currentKey === key; waited += 250) {
+        await wait(250);
+        const duration = Number(getVideo()?.duration || 0);
+        if (waited >= 500 && duration > 0 && duration === last) return Number.isFinite(duration) ? duration : 0;
+        last = duration;
     }
-    const list = await fetchSegments(target, Number.isFinite(duration) ? duration : 0);
-    if (currentKey === key) {
-        online = list;
-        lookupDone = true;
-        lookupDoneAt = Date.now();
+    return 0;
+}
+
+async function loadVideo(key: string): Promise<void> {
+    resetVideo(key);
+    const target = targetFromHash() ?? await targetFromCore();
+    if (currentKey !== key) return;
+    let list: Segment[] | null = [];
+    // no id? the file's chapters can still work
+    if (target) {
+        const duration = await settledDuration(key);
+        for (let attempt = 0; currentKey === key; attempt++) {
+            list = await fetchSegments(target, duration);
+            if (list || attempt >= RETRY_DELAYS_MS.length) break;
+            await wait(RETRY_DELAYS_MS[attempt]);
+        }
     }
+    if (currentKey !== key) return;
+    online = list ?? [];
+    lookupDone = true;
+    lookupDoneAt = Date.now();
+}
+
+// The start can get moved later while the button is already up (seeked right into the
+// intro, so the file check only just ran). Keep the button instead of blinking it.
+function stillShown(time: number): Segment | null {
+    const from = shown;
+    const now = from?.id ? segments.find(s => s.id === from.id) : null;
+    if (!from || !now || dismissed.has(now.id ?? "") || time < from.start || time >= now.start) return null;
+    return { ...now, start: from.start };
 }
 
 function tick(): void {
     if (!isPlayerRoute()) {
-        resolvedHash = "";
-        if (currentKey) {
-            currentKey = "";
-            segments = [];
-            online = [];
-            segmentsSig = "";
-            refinedTimes.clear();
-            refinePending.clear();
-            lastSkip = null;
-    refinePending.clear();
-    lastSkip = null;
-            refineAsked.clear();
-            mediaUrl = null;
-            handled.clear();
-            dismissed.clear();
-            clearUi();
-        }
+        if (currentKey) resetVideo();
         return;
     }
 
-    if (!resolving && location.hash !== resolvedHash) {
-        resolving = true;
-        resolvedHash = location.hash;
-        void loadForCurrentVideo().finally(() => { resolving = false; });
-    }
+    // the whole route, so another file of the same episode starts fresh too
+    const key = location.hash.split("?")[0];
+    if (key !== currentKey) void loadVideo(key);
     // chapters can show up after playback starts, so this keeps re-checking
     refreshSegments(Number(getVideo()?.duration || 0));
     if (!segments.length) {
@@ -753,23 +811,28 @@ function tick(): void {
     refineUpcoming(time, duration);
     renderMarkers(duration);
 
-    const segment = activeSegment(time);
+    const segment = activeSegment(time) ?? stillShown(time);
     if (!segment) {
         hideButton();
         return;
     }
     if (finishSkip(segment, time)) return;
-    if (segment.id && refinePending.has(`${segment.id}:start`) && time < segment.start + START_HOLD_S) {
+    if (lastSkip?.id === segment.id && Date.now() - lastSkip!.at < SEEK_SETTLE_MS && time < lastSkip!.target - 1) {
         hideButton();
         return;
     }
     if (isAutoSkipEnabled() && AUTO_SKIP_KINDS.has(segment.kind) && !handled.has(segment.id ?? "")) {
+        // skipping on its own needs the exact start, the button doesn't
+        if (segment.id && refinePending.has(`${segment.id}:start`) && time < segment.start + START_HOLD_S) {
+            hideButton();
+            return;
+        }
         logger.info(`Auto-skipping ${segment.kind} (${segment.start.toFixed(1)}s -> ${segment.end?.toFixed(1) ?? "end"}s)`);
-        Helpers.createToast("enhanced-auto-skip", "Skipped", `${LABELS[segment.kind].replace("Skip ", "")} skipped automatically`, "info", 2000);
+        Helpers.createToast("enhanced-auto-skip", "Skipped", `${SEGMENT_NAMES[segment.kind]} skipped automatically`, "info", 2000);
         skip(segment);
         return;
     }
-    if (dismissed.has(segment.id ?? "")) {
+    if (document.querySelector(COVERED_BY)?.getClientRects().length) {
         hideButton();
         return;
     }
@@ -780,14 +843,7 @@ const loop = createFeatureLoop({
     isEnabled: isSkipSegmentsEnabled,
     tick,
     intervalMs: TICK_MS,
-    onStop: () => {
-        resolvedHash = "";
-        currentKey = "";
-        segments = [];
-        online = [];
-        segmentsSig = "";
-        lookupDone = false;
-    },
+    onStop: () => resetVideo(),
 });
 
 export function setupSkipSegments(): void {

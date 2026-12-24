@@ -1,38 +1,11 @@
 import Helpers from '../../../utils/Helpers';
 import { mpvPlayerAPI } from '../../api/mpvPlayer';
-import { sendShellMessageToMain } from '../mpvShellBridge';
+import { isPlayerRoute, sendShellMessageToMain } from '../mpvShellBridge';
 import { ChapterInfo } from '../../../interfaces/PlayerEnhancements';
 
 let chapters: ChapterInfo[] = [];
 let chapterMarkersEnabled = true;
 let initialized = false;
-let observer: MutationObserver | null = null;
-let renderScheduled = false;
-
-function isPlayerRoute(): boolean {
-    const hash = window.location.hash || '';
-    if (hash.startsWith('#/player') || hash.includes('/player/')) return true;
-    return document.querySelector('[class*="player-container"]') !== null;
-}
-
-function syncChapterObserver(): void {
-    const shouldObserve = isPlayerRoute() && chapterMarkersEnabled && chapters.length > 0;
-    if (shouldObserve) {
-        if (observer || !document.body) return;
-        const target = document.getElementById('app') || document.body;
-        observer = new MutationObserver(() => {
-            if (isPlayerRoute() && chapterMarkersEnabled && chapters.length > 0) {
-                scheduleRenderChapterTicks();
-            } else {
-                syncChapterObserver();
-            }
-        });
-        observer.observe(target, { childList: true, subtree: true });
-    } else if (observer) {
-        observer.disconnect();
-        observer = null;
-    }
-}
 
 function isEditableTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
@@ -72,8 +45,6 @@ export function getChapterAtTime(timeSec: number): ChapterInfo | null {
 export function setChapterMarkersEnabledState(enabled: boolean): void {
     chapterMarkersEnabled = Boolean(enabled);
     syncChapterMarkersToggle();
-    syncChapterObserver();
-    scheduleRenderChapterTicks();
 }
 
 export function syncChapterMarkersToggle(): void {
@@ -81,21 +52,6 @@ export function syncChapterMarkersToggle(): void {
     if (!toggle) return;
     toggle.classList.toggle('checked', chapterMarkersEnabled);
     toggle.setAttribute('aria-checked', chapterMarkersEnabled ? 'true' : 'false');
-}
-
-function scheduleRenderChapterTicks(): void {
-    if (renderScheduled) return;
-    renderScheduled = true;
-    requestAnimationFrame(() => {
-        renderScheduled = false;
-        renderChapterTicks();
-    });
-}
-
-// Ticks used to be drawn on the seek bar here. Anime files have a chapter every few
-// minutes and it got noisy next to the skip markers, so now this only cleans up.
-function renderChapterTicks(): void {
-    document.getElementById('stremio-enhanced-chapter-overlay')?.remove();
 }
 
 function jumpChapter(direction: -1 | 1): void {
@@ -139,10 +95,6 @@ function applyChaptersList(list: ChapterInfo[]): void {
             .map((c) => ({ title: String(c.title || 'Chapter'), time: c.time }))
             .sort((a, b) => a.time - b.time)
         : [];
-    const overlay = document.getElementById('stremio-enhanced-chapter-overlay');
-    if (overlay) delete overlay.dataset.signature;
-    syncChapterObserver();
-    scheduleRenderChapterTicks();
 }
 
 export function setupChapterMarkers(): void {
@@ -175,12 +127,8 @@ export function setupChapterMarkers(): void {
     const onRouteChange = () => {
         if (isPlayerRoute()) {
             mpvPlayerAPI.getChapters().then(applyChaptersList).catch(() => {});
-            syncChapterObserver();
-            scheduleRenderChapterTicks();
         } else {
             chapters = [];
-            syncChapterObserver();
-            document.getElementById('stremio-enhanced-chapter-overlay')?.remove();
         }
     };
     window.addEventListener('hashchange', onRouteChange);

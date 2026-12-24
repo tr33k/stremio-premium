@@ -44,8 +44,7 @@
     "electron-libmpv": "github:REVENGE977/electron-libmpv",
     "marked": "^15.0.7",
     "p-limit": "^7.2.0",
-    "unzipper": "^0.12.3",
-    "winston": "^3.11.0"
+    "unzipper": "^0.12.3"
   },
   "overrides": {
     "node-gyp": "^12.1.0",
@@ -65,6 +64,14 @@
     "appId": "com.tr33k.stremio-premium",
     "productName": "Stremio Premium",
     "asar": true,
+    "files": [
+      "**/*",
+      "!resources/libmpv/**",
+      "!{src,examples,flatpak,scripts,build}/**",
+      "!images/!(icon.*)",
+      "!images/screenshots/**",
+      "!**/*.{map,iobj,ipdb,pdb}"
+    ],
     "npmRebuild": false,
     "icon": "images/icon",
     "directories": {

@@ -390,6 +390,7 @@ export class ControllerEngine {
                     2500
                 );
             }
+            if (this.config.enabled) this.startLoop();
             this.notifyListeners();
         } else if (event.type === "disconnected") {
             const existing = this.controllers.get(event.id);
@@ -416,10 +417,11 @@ export class ControllerEngine {
     }
 
     private startLoop(): void {
-        if (this.rafId !== null) return;
+        // nothing to read without a controller, don't run every frame for it
+        if (this.rafId !== null || !this.controllers.size) return;
         this.lastFrameTs = performance.now();
         const tick = (now: number) => {
-            if (!this.config.enabled) {
+            if (!this.config.enabled || !this.controllers.size) {
                 this.rafId = null;
                 return;
             }

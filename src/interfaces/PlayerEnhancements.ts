@@ -18,6 +18,9 @@ export interface PlaybackStats {
     path?: string | null;
     videoCodec?: string | null;
     videoFormat?: string | null;
+    videoProfile?: string | null; // "Main 10"
+    dolbyVisionProfile?: number | null;
+    hdr10Plus?: boolean;
     width?: number | null;
     height?: number | null;
     dwidth?: number | null;
@@ -35,6 +38,7 @@ export interface PlaybackStats {
     sigPeak?: number | null;
     pixelFormat?: string | null;
     audioCodec?: string | null;
+    audioProfile?: string | null; // "DTS-HD MA + DTS:X", "Dolby TrueHD + Dolby Atmos"
     audioChannels?: string | null;
     audioSampleRate?: number | null;
     audioBitrate?: number | null;
@@ -59,6 +63,8 @@ export interface ThumbnailPayload {
     height: number;
 }
 
+export type SubtitleStyle = 'classic' | 'yellow' | 'boxed';
+
 export interface PlayerEnhancementPrefs {
     thumbnailPreview: boolean;
     chapterMarkers: boolean;
@@ -68,4 +74,6 @@ export interface PlayerEnhancementPrefs {
     aspectRatio: string;
     subScale: number | null;
     subSizeStep: number;
+    subStyle: SubtitleStyle;
+    nightMode: boolean;
 }

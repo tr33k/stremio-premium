@@ -424,11 +424,23 @@ function bindValueClick(valueEl: HTMLElement, getRefs: () => SizeControlRefs | n
     }, true);
 }
 
+const SUBTITLES_MENU = '[class*="subtitles-menu-"]'; // also matches subtitles-menu-container-
+let menuEl: HTMLElement | null = null;
+
 function getSubtitlesMenuElement(): HTMLElement | null {
-    return (
+    if (menuEl?.isConnected) return menuEl;
+    menuEl =
         document.querySelector<HTMLElement>('[class*="subtitles-menu-container-"]') ||
-        document.querySelector<HTMLElement>('[class*="subtitles-menu-"]')
-    );
+        document.querySelector<HTMLElement>(SUBTITLES_MENU);
+    return menuEl;
+}
+
+// the menu is only in the page while it's open
+function addsSubtitlesMenu(mutation: MutationRecord): boolean {
+    for (const node of Array.from(mutation.addedNodes)) {
+        if (node instanceof HTMLElement && (node.matches(SUBTITLES_MENU) || node.querySelector(SUBTITLES_MENU))) return true;
+    }
+    return false;
 }
 
 function enhanceSubtitlesMenu(): void {
@@ -470,6 +482,9 @@ function scheduleEnhanceSubtitlesMenu(): void {
     requestAnimationFrame(() => {
         enhanceScheduled = false;
         enhanceSubtitlesMenu();
+        // drop the changes we just made ourselves, or the observer would run us again
+        // every frame for as long as the menu is open
+        observer?.takeRecords();
     });
 }
 
@@ -485,9 +500,11 @@ function syncObserver(): void {
             let sawChildChange = false;
             let sawNonStyleAttr = false;
             let sawVideoStyle = false;
+            let menuAdded = false;
             for (const m of mutations) {
                 if (m.type === 'childList') {
                     sawChildChange = true;
+                    if (!menuAdded && addsSubtitlesMenu(m)) menuAdded = true;
                 } else if (m.attributeName === 'style') {
                     const el = m.target instanceof HTMLElement ? m.target : null;
                     if (el && !isInsideExcludedUi(el) && el.closest('[class*="video-container"]')) {
@@ -500,7 +517,8 @@ function syncObserver(): void {
             if (sawChildChange || sawVideoStyle) {
                 applyHtmlSubtitlesSize();
             }
-            if (sawChildChange || sawNonStyleAttr) {
+            if (menuAdded) menuEl = null; // look it up again
+            if (menuAdded || (menuEl?.isConnected && (sawChildChange || sawNonStyleAttr))) {
                 scheduleEnhanceSubtitlesMenu();
             }
         });

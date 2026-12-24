@@ -310,10 +310,17 @@ app.on("ready", async () => {
     }
 
     if (!process.argv.includes("--no-stremio-server")) {
-        if (!await StremioService.isProcessRunning()) {
+        const useService = existsSync(useStremioServiceFlagPath);
+        if (!useService && !StreamingServer.needsSetup()) {
+            // the usual start: sort the server out in the background, don't hold up the window
+            void StremioService.isProcessRunning().then(running => {
+                if (running) logger.info("Stremio Service is already running.");
+                else void useBuiltInServer(false);
+            });
+        } else if (!await StremioService.isProcessRunning()) {
             // use Stremio Service only if the user picked it before and it's installed,
             // otherwise our own server sets itself up in the background
-            if (existsSync(useStremioServiceFlagPath) && await StremioService.isServiceInstalled()) {
+            if (useService && await StremioService.isServiceInstalled()) {
                 await useStremioService();
             } else {
                 // first launch: show the setup window and wait so the app starts with a working server

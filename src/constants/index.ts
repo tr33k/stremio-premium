@@ -256,6 +256,8 @@ export const ENHANCED_API = {
         SET_ASPECT_RATIO: 'mpv-set-aspect-ratio',
         SET_SUB_SCALE: 'mpv-set-sub-scale',
         SET_SUB_SIZE_STEP: 'mpv-set-sub-size-step',
+        SET_SUB_STYLE: 'mpv-set-sub-style',
+        SET_NIGHT_MODE: 'mpv-set-night-mode',
         REQUEST_THUMBNAIL: 'mpv-request-thumbnail',
         THUMBNAIL_READY: 'mpv-thumbnail-ready',
     }

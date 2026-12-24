@@ -24,17 +24,21 @@ Everything Stremio already does works as usual.
 
 ### New in this fork
 
-**Skip intro, recap and credits.** Timings come from the file's own chapters, [TheIntroDB](https://theintrodb.org) and, for anime, [AniSkip](https://aniskip.com), then get lined up with the cuts in your copy of the episode. Skip with one click or automatically, or close the prompt with × to keep watching.
+**Skip intro, recap and credits.** Timings come from the file's own chapters, [TheIntroDB](https://theintrodb.org) and, for anime, [AniSkip](https://aniskip.com), then get lined up with the cuts in your copy of the episode. Skip with one click or automatically, or close the prompt with × to keep watching. The button fills up as the intro plays.
 
-**Media info from the file itself.** Resolution, codec, HDR10 / Dolby Vision, audio codec and channel layout are read from the MKV / MP4 header, with release names used only to refine HDR10+ and Atmos.
+**Media info from the video itself.** Resolution, codec, bit depth, frame rate, HDR10 / HDR10+ / Dolby Vision and audio, including Atmos, DTS-HD MA and DTS:X, come from what mpv is decoding. A wrong release name doesn't show wrong info.
 
 ```
-4K · HEVC · DV HDR10+ · DD+ Atmos 7.1 · 18.4 GB
+4K  HEVC 10-bit 23.976 fps DV HDR10+   English DD+ Atmos 5.1   English add-on
 ```
 
 **Pause screen.** Pausing shows the title logo, media info, audio and subtitle tracks, year, genre and source.
 
-**Live stream stats.** Peers, download speed, clock and end time sit in the player bar and follow the player controls.
+**Live stream stats.** Peers, download speed, downloaded amount, clock and end time sit in the player bar and follow the player controls.
+
+**Subtitle styles.** Classic, Yellow or Boxed, picked in the player's subtitles menu. For add-on subtitles only, embedded ones keep their own look.
+
+**Night mode.** A switch in the audio menu that evens out loud and quiet parts, for watching at low volume.
 
 **Maturity ratings.** Age rating and content descriptors appear as a title starts, sourced from IMDb parental guidance and Wikidata, and for anime from Kitsu when IMDb has nothing.
 
@@ -54,18 +58,24 @@ These come from [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhance
 
 <table>
   <tr>
-    <td colspan="2"><img src="./images/screenshots/skip-intro.png" alt="Skip intro prompt with live stream stats and media info"></td>
+    <td colspan="2"><img src="./images/screenshots/skip-intro.png" alt="Player with the skip intro button, maturity rating, stream stats and media info"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center">Skip intro, stream stats and media info</td>
+    <td colspan="2" align="center">Skip intro, maturity rating, stream stats and media info</td>
   </tr>
   <tr>
-    <td><img src="./images/screenshots/pause-screen-rating.png" alt="Pause screen with title logo, media info and maturity rating"></td>
-    <td><img src="./images/screenshots/pause-screen.png" alt="Pause screen with title logo and tracks"></td>
+    <td colspan="2"><img src="./images/screenshots/pause-screen.png" alt="Pause screen with title logo, media info and tracks"></td>
   </tr>
   <tr>
-    <td align="center">Pause screen and maturity rating</td>
-    <td align="center">Pause screen</td>
+    <td colspan="2" align="center">Pause screen</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="./images/screenshots/subtitle-styles.png" alt="Subtitles menu with Classic, Yellow and Boxed styles"></td>
+    <td width="50%"><img src="./images/screenshots/night-mode.png" alt="Audio menu with the night mode switch"></td>
+  </tr>
+  <tr>
+    <td align="center">Subtitle styles</td>
+    <td align="center">Night mode</td>
   </tr>
 </table>
 

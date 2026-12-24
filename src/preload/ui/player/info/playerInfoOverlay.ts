@@ -1,5 +1,5 @@
-// Player info: a status bar in the top row ("27 peers · 3.40 MB/s | 21:04 · Ends 23:10")
-// plus media chips and tracks while the controls are up, and the same card with
+// Player info: a status bar in the top row ("27 peers · 3.40 MB/s · 270 MB of 1.6 GB | 21:04 · Ends 23:10")
+// plus the media row (mediaRow.ts) while the controls are up, and the same card with
 // PAUSED + the logo when paused.
 // Data comes from streamData.ts, containerProbe.ts and labels.ts.
 import { STORAGE_KEYS } from "../../../../constants";
@@ -9,15 +9,20 @@ import { isEmbeddedMpvEnabled } from "../../mpvShellBridge";
 import { requestPlaybackStats } from "../statsOverlay";
 import { pluginPlayerAPI } from "../../../api/pluginPlayerApi";
 import { createFeatureLoop } from "../featureLoop";
-import { PLAYER_CONTAINER, controlsShown, getVideo, isPlayerRoute } from "../playerPage";
+import { STATUS_WIDTH_VAR, controlsShown, getPlayerContainer, getVideo, isPlayerRoute } from "../playerPage";
 import { ContainerInfo, probeContainer } from "./containerProbe";
 import { EMPTY_NET, NetInfo, StreamInfo, readNetInfo, readStreamInfo } from "./streamData";
-import { ProbeState, channelsLabel, formatClock, languageName, mediaChips } from "./labels";
-import { AUDIO_ICON, OVERLAY_CSS, ROOT_ID, SUB_ICON } from "./styles";
+import { ProbeState, formatBytes, formatClock, languageName, mediaInfo } from "./labels";
+import { createAddonSubtitleReader } from "./addonSubtitle";
+import { TrackLabels, escapeHtml, mediaRowHtml } from "./mediaRow";
+import { MOON_ICON, OVERLAY_CSS, ROOT_ID, SUN_ICON } from "./styles";
 
 const STYLE_ID = "enhanced-player-info-styles";
 const TICK_MS = 500;
 const NET_POLL_MS = 1000; // Stremio updates stats every 5s
+const NET_POLL_HIDDEN_MS = 5000; // only until the file's details are known
+const DETAIL_READS = 3; // HDR10+ and audio profile only show up after a few decoded frames
+const DETAIL_RECHECK_MS = 15000;
 const META_POLL_MS = 5000;
 const PROBE_RETRIES = 20; // torrents can take a while to get the first pieces
 const PROBE_RETRY_MS = 2000;
@@ -33,6 +38,10 @@ let container: ContainerInfo | null = null;
 let containerFor = "";
 // "pending" while reading the header. names are only used after "failed"
 let probeState: ProbeState = "pending";
+let detailReads = 0;
+let lastMpvRead = 0;
+let audioTrackId: unknown = null;
+const addonSub = createAddonSubtitleReader();
 let lastNetPoll = 0;
 let lastMetaPoll = 0;
 let netBusy = false;
@@ -85,14 +94,35 @@ async function loadStreamInfo(): Promise<void> {
     }
 }
 
+function detailsKnown(): boolean {
+    return !isEmbeddedMpvEnabled() || detailReads >= DETAIL_READS;
+}
+
+// A stats call reads ~40 properties from mpv. The file's details don't change, so only
+// direct streams keep asking (for the speed), torrents get that from the server.
+async function readMpvStats(): Promise<void> {
+    if (!isEmbeddedMpvEnabled()) return;
+    if (detailsKnown() && info?.infoHash && Date.now() - lastMpvRead < DETAIL_RECHECK_MS) return;
+    const hash = currentHash;
+    lastMpvRead = Date.now();
+    const next = await Promise.race([requestPlaybackStats(), new Promise<null>(r => setTimeout(() => r(null), MPV_STATS_TIMEOUT_MS))]);
+    if (!next || hash !== currentHash) return;
+    const sameFile = mpvStats?.path === next.path;
+    // not every frame has to carry it: once seen, it's an HDR10+ file
+    if (sameFile && mpvStats?.hdr10Plus) next.hdr10Plus = true;
+    if (!sameFile) detailReads = 0;
+    if (next.videoCodec && next.colorGamma && next.audioCodec) detailReads++;
+    mpvStats = next;
+}
+
 async function pollNetwork(): Promise<void> {
     if (netBusy) return;
     netBusy = true;
+    const hash = currentHash;
     try {
-        if (isEmbeddedMpvEnabled()) {
-            mpvStats = await Promise.race([requestPlaybackStats(), new Promise<null>(r => setTimeout(() => r(null), MPV_STATS_TIMEOUT_MS))]);
-        }
-        net = await readNetInfo(info, mpvStats, net);
+        await readMpvStats();
+        const next = await readNetInfo(info, mpvStats, net);
+        if (hash === currentHash) net = next;
     } catch {
         // server unreachable, keep the old numbers
     } finally {
@@ -115,9 +145,13 @@ function selectedTrack(type: "audio" | "sub"): Record<string, any> | null {
 }
 
 
-function escapeHtml(value: string): string {
-    return value.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
-}
+// tell the title and the age notice how much room is left. in steps of 8px, so they
+// don't shift with every digit
+const statusObserver = new ResizeObserver(([entry]) => {
+    const width = `${Math.ceil(entry.contentRect.width / 8) * 8}px`;
+    const style = document.documentElement.style;
+    if (style.getPropertyValue(STATUS_WIDTH_VAR) !== width) style.setProperty(STATUS_WIDTH_VAR, width);
+});
 
 function getRoot(): HTMLElement {
     let root = document.getElementById(ROOT_ID);
@@ -133,60 +167,80 @@ function getRoot(): HTMLElement {
     root.innerHTML = `
         <div class="epi-shade epi-fade"></div>
         <div class="epi-status epi-top epi-fade">
-            <span class="epi-net-group" hidden><span class="epi-dot"></span><span class="epi-net"></span></span>
-            <span class="epi-vsep" hidden></span>
-            <span class="epi-time"></span>
+            <span class="epi-net"></span>
+            <span class="epi-clock"><span class="epi-sky"></span><span class="epi-time"></span></span>
             <span class="epi-ends"></span>
         </div>
         <div class="epi-card epi-fade"></div>`;
     document.body.appendChild(root);
+    statusObserver.observe(root.querySelector(".epi-status")!);
     return root;
 }
 
+function setText(el: Element, text: string): void {
+    if (el.textContent !== text) el.textContent = text;
+}
+
 function renderTop(root: HTMLElement, video: HTMLVideoElement | null): void {
-    // peers · speed, same as Stremio's stats panel
-    const pill = root.querySelector<HTMLElement>(".epi-net-group")!;
+    // peers · speed · downloaded, same numbers as Stremio's stats panel
     const parts: string[] = [];
-    if (net.peers !== null) parts.push(`${net.peers} peer${net.peers === 1 ? "" : "s"}`);
-    if (net.cached) parts.push("Cached");
-    else if (net.speed !== null) parts.push(`${(net.speed / 1e6).toFixed(2)} MB/s`);
-    pill.hidden = parts.length === 0;
-    root.querySelector<HTMLElement>(".epi-vsep")!.hidden = pill.hidden;
-    root.querySelector(".epi-net")!.innerHTML = parts.map(escapeHtml).join('<span class="epi-sep"> · </span>');
-    const dot = root.querySelector<HTMLElement>(".epi-dot")!;
-    dot.classList.toggle("dead", net.peers === 0);
-    dot.classList.toggle("weak", net.peers !== null && net.peers > 0 && net.peers < 5);
+    if (net.peers !== null) parts.push(`<span class="epi-peers">${net.peers} peer${net.peers === 1 ? "" : "s"}</span>`);
+    if (net.cached) parts.push("<span>Cached</span>");
+    else if (net.speed !== null) parts.push(`<span>${(net.speed / 1e6).toFixed(2)} MB/s</span>`);
+    if (!net.cached && net.progress !== null && net.size) {
+        parts.push(`<span class="epi-done">${formatBytes(net.progress * net.size)} of ${formatBytes(net.size)}</span>`);
+    }
+    const netEl = root.querySelector<HTMLElement>(".epi-net")!;
+    const html = parts.join("");
+    if (netEl.dataset.value !== html) {
+        netEl.dataset.value = html;
+        netEl.innerHTML = html;
+    }
+    netEl.classList.toggle("dead", net.peers === 0);
+    netEl.classList.toggle("weak", net.peers !== null && net.peers > 0 && net.peers < 5);
 
     // clock · ends at (takes playback speed into account)
     const now = new Date();
-    root.querySelector(".epi-time")!.textContent = formatClock(now);
+    setText(root.querySelector(".epi-time")!, formatClock(now));
+    // sun from 6 to 18, moon otherwise
+    const sky = root.querySelector<HTMLElement>(".epi-sky")!;
+    const phase = now.getHours() >= 6 && now.getHours() < 18 ? "day" : "night";
+    if (sky.dataset.value !== phase) {
+        sky.dataset.value = phase;
+        sky.innerHTML = phase === "day" ? SUN_ICON : MOON_ICON;
+    }
     const duration = Number(video?.duration || 0);
     const time = Number(video?.currentTime || 0);
     const rate = Number(video?.playbackRate || mpvStats?.speed || 1) || 1;
     const ends = root.querySelector<HTMLElement>(".epi-ends")!;
-    ends.textContent = Number.isFinite(duration) && duration > 0 && duration >= time
-        ? `· Ends ${formatClock(new Date(now.getTime() + ((duration - time) / rate) * 1000))}`
-        : "";
+    // the duration can go missing for a moment, keep the old text then: without it the
+    // whole line shifts. a new video starts with an empty one anyway
+    if (Number.isFinite(duration) && duration > 0 && duration >= time) {
+        setText(ends, `Ends ${formatClock(new Date(now.getTime() + ((duration - time) / rate) * 1000))}`);
+    }
 }
 
-function trackChips(): string[] {
-    const chips: string[] = [];
-    const audio = selectedTrack("audio");
-    if (audio) {
-        const label = [languageName(audio.lang) || audio.title || "Audio", channelsLabel(Number(audio["demux-channel-count"]))].filter(Boolean).join(" ");
-        chips.push(`<span class="epi-chip">${AUDIO_ICON}${escapeHtml(label)}</span>`);
-    }
-    const sub = selectedTrack("sub");
-    if (sub) {
-        const label = [languageName(sub.lang) || sub.title || "Subtitles", sub.external ? "· Add-on" : "· In the file"].join(" ");
-        chips.push(`<span class="epi-chip">${SUB_ICON}${escapeHtml(label)}</span>`);
-    }
-    return chips;
+function trackLabels(audio: Record<string, any> | null, sub: Record<string, any> | null): TrackLabels {
+    return {
+        audioLanguage: audio ? languageName(audio.lang) || audio.title || "" : "",
+        subtitle: sub ? languageName(sub.lang) || sub.title || "Subtitles"
+            : addonSub.language !== null ? languageName(addonSub.language) || "Subtitles" : "",
+        subtitleSource: sub ? (sub.external ? "add-on" : "") : addonSub.language !== null ? "add-on" : "",
+    };
 }
+
+let cardInputs: unknown[] = [];
 
 function renderCard(root: HTMLElement, video: HTMLVideoElement | null): void {
     const card = root.querySelector<HTMLElement>(".epi-card")!;
-    const chips = mediaChips({
+    const audio = selectedTrack("audio");
+    const sub = selectedTrack("sub");
+    // runs twice a second: skip the parsing when nothing came in
+    const inputs = [card, mpvStats, container, probeState, net.size, net.fileName, info, video?.videoWidth, video?.videoHeight, audio, sub, addonSub.language];
+    if (inputs.every((v, i) => v === cardInputs[i])) return;
+    cardInputs = inputs;
+
+    const media = mediaInfo({
         mpv: mpvStats,
         container,
         probeState,
@@ -196,24 +250,20 @@ function renderCard(root: HTMLElement, video: HTMLVideoElement | null): void {
         sizeBytes: net.size,
         sizeLabel: info?.sizeLabel || "",
     });
-    const tracks = trackChips();
-    const facts = [info?.year, info?.genre, info?.source ? `via ${info.source}` : ""].filter(Boolean) as string[];
+    const row = mediaRowHtml(media, trackLabels(audio, sub));
+    const facts = [info?.year, info?.genre, media.size, info?.source ? `via ${info.source}` : ""].filter(Boolean) as string[];
     const title = info?.title || "";
     const logo = info?.logo || "";
 
-    const signature = JSON.stringify([chips, tracks, facts, title, logo]);
+    const signature = JSON.stringify([row, facts, title, logo]);
     if (card.dataset.signature === signature) return;
     card.dataset.signature = signature;
 
     card.innerHTML = `
         <div class="epi-paused">PAUSED</div>
         ${logo ? `<img class="epi-logo" alt="${escapeHtml(title)}" src="${encodeURI(logo)}">` : title ? `<div class="epi-title">${escapeHtml(title)}</div>` : ""}
-        <div class="epi-chips">
-            ${chips.map(c => `<span class="epi-chip">${escapeHtml(c)}</span>`).join("")}
-            ${chips.length && tracks.length ? '<span class="epi-divider"></span>' : ""}
-            ${tracks.join("")}
-        </div>
-        ${facts.length ? `<div class="epi-facts">${facts.map(escapeHtml).join(" &nbsp;&bull;&nbsp; ")}</div>` : ""}`;
+        <div class="epi-media">${row}</div>
+        ${facts.length ? `<div class="epi-facts">${facts.map(f => `<span>${escapeHtml(f)}</span>`).join("")}</div>` : ""}`;
 
     const img = card.querySelector<HTMLImageElement>(".epi-logo");
     img?.addEventListener("error", () => {
@@ -236,7 +286,7 @@ let controlsObserver: MutationObserver | null = null;
 
 // react right when Stremio shows/hides its controls instead of on the next tick
 function watchControls(): void {
-    const playerContainer = document.querySelector(PLAYER_CONTAINER);
+    const playerContainer = getPlayerContainer();
     if (playerContainer === watchedContainer) return;
     controlsObserver?.disconnect();
     watchedContainer = playerContainer;
@@ -262,6 +312,11 @@ function reset(): void {
     info = null;
     net = EMPTY_NET;
     mpvStats = null;
+    detailReads = 0;
+    lastMpvRead = 0;
+    audioTrackId = null;
+    addonSub.reset();
+    cardInputs = [];
     container = null;
     containerFor = "";
     probeState = "pending";
@@ -269,6 +324,8 @@ function reset(): void {
     controlsObserver = null;
     watchedContainer = null;
     lastNetPoll = lastMetaPoll = 0;
+    statusObserver.disconnect();
+    document.documentElement.style.removeProperty(STATUS_WIDTH_VAR);
     document.getElementById(ROOT_ID)?.remove();
 }
 
@@ -290,17 +347,28 @@ function tick(): void {
         lastMetaPoll = now;
         void loadStreamInfo();
     }
-    // keep numbers fresh so they're there when the controls show
-    if (now - lastNetPoll > NET_POLL_MS) {
-        lastNetPoll = now;
-        void pollNetwork();
-    }
-
     const root = getRoot();
     watchControls();
     const controlsVisible = controlsShown();
     const video = getVideo();
     const paused = !!video && video.paused && Number(video.currentTime) > 0;
+
+    // another audio track has its own codec and channels
+    const audioId = selectedTrack("audio")?.id ?? null;
+    if (audioId !== audioTrackId) {
+        audioTrackId = audioId;
+        detailReads = 0;
+        lastNetPoll = 0;
+    }
+
+    // nothing to refresh while the controls are hidden, once the details are in
+    const visible = controlsVisible || paused;
+    if ((visible || !detailsKnown()) && now - lastNetPoll > (visible ? NET_POLL_MS : NET_POLL_HIDDEN_MS)) {
+        lastNetPoll = now;
+        void pollNetwork();
+    }
+
+    addonSub.update(visible && !selectedTrack("sub"), now);
 
     applyControls(root, controlsVisible, video);
     root.classList.toggle("show-card", paused);
@@ -325,6 +393,11 @@ function hookMediaEvents(): void {
     };
     // media events don't bubble, so use capture
     for (const type of ["pause", "play", "playing"]) document.addEventListener(type, onChange, true);
+    document.addEventListener("click", (e) => {
+        if (!loop.running || !(e.target instanceof Element) || !e.target.closest('[class*="subtitles-menu-"]')) return;
+        // give Stremio a moment to save the choice
+        setTimeout(() => { addonSub.recheck(); if (isPlayerRoute()) tick(); }, 300);
+    }, true);
 }
 
 export function setupPlayerInfoOverlay(): void {

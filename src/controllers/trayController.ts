@@ -7,7 +7,7 @@ import { getLogger } from '../utils/logger';
 const logger = getLogger('TrayController');
 
 let tray: Tray | null = null;
-let closeToTrayEnabled = true;
+let closeToTrayEnabled = false;
 let prefsPath = '';
 let isQuitting = false;
 

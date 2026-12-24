@@ -1,5 +1,5 @@
 import { shell } from "electron";
-import { Marked } from "marked";
+import type { Marked } from "marked";
 import Updater, { LatestClientRelease } from "../../../core/Updater";
 import { CLASSES, STORAGE_KEYS, URLS } from "../../../constants";
 import Helpers from "../../../utils/Helpers";
@@ -43,7 +43,9 @@ function sanitizeUrl(raw?: string | null): string | null {
     return null;
 }
 
-const patchNotesMarked = new Marked({
+// loaded when release notes are first shown, not on every start
+let patchNotesMarked: Marked | null = null;
+const createPatchNotesMarked = () => new (require("marked") as typeof import("marked")).Marked({
     gfm: true,
     breaks: true,
     async: false,
@@ -73,6 +75,7 @@ export function renderPatchNotesMarkdown(markdown?: string): string {
         return `<div style="color:rgba(255,255,255,0.55);font-style:italic;">No release notes provided for this release.</div>`;
     }
 
+    patchNotesMarked ??= createPatchNotesMarked();
     const rendered = patchNotesMarked.parse(markdown) as string;
     return `<div class="enhanced-markdown">${rendered}</div>`;
 }

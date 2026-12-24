@@ -1,6 +1,6 @@
 import { ipcRenderer } from 'electron';
 import { ENHANCED_API } from '../../constants';
-import { ChapterInfo, PlaybackStats, PlayerEnhancementPrefs, ShaderPresetUiData, ThumbnailPayload } from '../../interfaces/PlayerEnhancements';
+import { ChapterInfo, PlaybackStats, PlayerEnhancementPrefs, SubtitleStyle, ShaderPresetUiData, ThumbnailPayload } from '../../interfaces/PlayerEnhancements';
 import {
     isAllowedMpvCommandName,
     isAllowedMpvReadProperty,
@@ -72,6 +72,12 @@ export const mpvPlayerAPI = {
     },
     setSubSizeStep: (step: number): Promise<number> => {
         return ipcRenderer.invoke(ENHANCED_API.MPV.SET_SUB_SIZE_STEP, step);
+    },
+    setSubStyle: (style: SubtitleStyle): Promise<SubtitleStyle> => {
+        return ipcRenderer.invoke(ENHANCED_API.MPV.SET_SUB_STYLE, style);
+    },
+    setNightMode: (enabled: boolean): Promise<boolean> => {
+        return ipcRenderer.invoke(ENHANCED_API.MPV.SET_NIGHT_MODE, enabled);
     },
     requestThumbnail: (time: number, maxWidth?: number): void => {
         ipcRenderer.send(ENHANCED_API.MPV.REQUEST_THUMBNAIL, time, maxWidth);

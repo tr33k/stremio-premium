@@ -1,8 +1,13 @@
-import { Client as DiscordClient, StatusDisplayType } from '@xhayper/discord-rpc';
+import type { Client as DiscordClient } from '@xhayper/discord-rpc';
 import { getLogger } from '../utils/logger';
-import { ActivityType } from 'discord-api-types/v10';
 import type { SetActivity } from '@xhayper/discord-rpc/dist/structures/ClientUser';
 import { DISCORD } from '../constants';
+
+// Same values as the library's ActivityType and StatusDisplayType. Loading it takes ~0.2s
+// on every start, so that only happens once Rich Presence is turned on.
+const PLAYING = 0;
+const WATCHING = 3;
+const SHOW_DETAILS = 2;
 
 class DiscordPresence {
     private static logger = getLogger("DiscordPresence");
@@ -22,7 +27,8 @@ class DiscordPresence {
         if (!this.enabled) return;
 
         try {
-            this.rpc = new DiscordClient({ clientId: DISCORD.CLIENT_ID });
+            const { Client } = require('@xhayper/discord-rpc') as typeof import('@xhayper/discord-rpc');
+            this.rpc = new Client({ clientId: DISCORD.CLIENT_ID });
 
             this.rpc.on('ready', () => {
                 this.ready = true;
@@ -84,9 +90,9 @@ class DiscordPresence {
             smallImageKey: "play",
             smallImageText: "Playing..",
             instance: false,
-            type: ActivityType.Watching,
+            type: WATCHING,
             // Show the title (details) in the member list instead of the app name.
-            statusDisplayType: StatusDisplayType.DETAILS
+            statusDisplayType: SHOW_DETAILS
         });
     }
 
@@ -99,9 +105,9 @@ class DiscordPresence {
             smallImageKey: "pause",
             smallImageText: "Paused",
             instance: false,
-            type: ActivityType.Watching,
+            type: WATCHING,
             // Show the title (details) in the member list instead of the app name.
-            statusDisplayType: StatusDisplayType.DETAILS
+            statusDisplayType: SHOW_DETAILS
         });
     }
 
@@ -114,7 +120,7 @@ class DiscordPresence {
             smallImageKey: "menuburger",
             smallImageText: "Main Menu",
             instance: false,
-            type: ActivityType.Playing
+            type: PLAYING
         });
     }
 
@@ -126,7 +132,7 @@ class DiscordPresence {
             smallImageKey: "menuburger",
             smallImageText: "Main Menu",
             instance: false,
-            type: ActivityType.Playing
+            type: PLAYING
         });
     }
 

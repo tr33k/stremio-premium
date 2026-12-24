@@ -1,6 +1,7 @@
 import { mpvPlayerAPI } from '../../api/mpvPlayer';
 import { ThumbnailPayload } from '../../../interfaces/PlayerEnhancements';
 import { getChapterAtTime, getChapters, isChapterMarkersEnabled } from './chapterMarkers';
+import { getPlayerContainer } from './playerPage';
 
 interface CachedThumbnail {
     dataUrl: string;
@@ -227,7 +228,7 @@ function ensurePreviewElement(): void {
         previewEl.appendChild(timeEl);
     }
 
-    const playerContainer = document.querySelector<HTMLElement>('[class*="player-container"]');
+    const playerContainer = getPlayerContainer();
     const targetParent = playerContainer || document.body;
     if (targetParent && previewEl.parentElement !== targetParent) {
         targetParent.appendChild(previewEl);

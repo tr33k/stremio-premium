@@ -2,6 +2,12 @@
 
 export const PLAYER_CONTAINER = '[class*="player-container"]';
 // <player-nav> [back player-button] [player-title-container] [player-button]
+// how wide our status text (peers, clock) in the top row is, so the title and the age
+// notice can stop before it. set by playerInfoOverlay, missing when that's off
+export const STATUS_WIDTH_VAR = "--enhanced-status-width";
+// same, but never less than the full status text takes. for things that shouldn't re-wrap
+// while the peers and speed are still coming in
+export const STATUS_RESERVE_VAR = "--enhanced-status-reserve";
 export const PLAYER_NAV = `${PLAYER_CONTAINER} [class*="player-nav"]`;
 
 export function isPlayerRoute(): boolean {
@@ -34,9 +40,22 @@ export function titleIdFromRoute(): string {
     return (ids.id.match(/^(tt\d+)/) || ids.videoId.match(/^(tt\d+)/) || [])[1] || "";
 }
 
+// The player polls run several times a second, so remember the element instead of
+// searching the whole page each time. Looked up again once it leaves the page.
+function cachedQuery(selector: string): () => HTMLElement | null {
+    let el: HTMLElement | null = null;
+    return () => {
+        if (!el?.isConnected) el = document.querySelector<HTMLElement>(selector);
+        return el;
+    };
+}
+
+export const getPlayerContainer = cachedQuery(PLAYER_CONTAINER);
+export const getSeekSlider = cachedQuery('[class*="seek-bar-container-"] [class*="slider-container-"]');
+
 // same check Stremio uses to hide its controls (stay visible while dragging a slider)
 export function controlsShown(): boolean {
-    const container = document.querySelector(PLAYER_CONTAINER);
+    const container = getPlayerContainer();
     if (!container) return false;
     if (/\bactive-slider-within-/.test(document.documentElement.className)) return true;
     return !/\boverlayHidden-/.test(container.className);
