@@ -7,6 +7,11 @@
 - Age rating, peers/clock and skip button restyled to match Stremio's own player controls. The skip button fills up as the intro plays.
 - Media info comes from what mpv is decoding, including Atmos, DTS-HD MA, DTS:X, HDR10+ and Dolby Vision, so a wrong release name no longer shows wrong info. Adds bit depth and frame rate.
 - Add-on subtitles (OpenSubtitles etc.) now show in the media row too.
+- Skip button shows up about 7 seconds sooner on files without chapters.
+- Skip button shows up right away after seeking into an intro.
+- Skip data: slow or failed lookups time out and get retried, and no longer block the next episode.
+- Skip button: stays out of the way of open menus, doesn't flash back after a skip, and gives the keyboard back to the player.
+- Skipping can no longer jump to the end of the video because of incomplete skip data, or past a long first chapter called "Opening".
 - Linux .deb: installs the ALSA sound library it needs.
 
 ## 1.0.0
