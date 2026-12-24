@@ -1,6 +1,6 @@
 {
   "name": "stremio-premium",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Stremio Premium: a desktop Stremio client with skip intro, player info, maturity ratings, kids profiles, plugins and themes.",
   "main": "./dist/main.js",
   "scripts": {

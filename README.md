@@ -81,16 +81,16 @@ These come from [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhance
 
 ## Install
 
-Download version 1.0.0 for your platform, or browse every file on the [release page](https://github.com/tr33k/stremio-premium/releases/latest).
+Download version 1.0.1 for your platform, or browse every file on the [release page](https://github.com/tr33k/stremio-premium/releases/latest).
 
 | Platform | Download |
 | --- | --- |
-| **Windows** (x64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-win-x64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-win-x64-Portable.exe) |
-| **Windows** (ARM64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-win-arm64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-win-arm64-Portable.exe) |
-| **macOS** (Apple Silicon) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-mac-arm64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-mac-arm64.dmg) |
-| **macOS** (Intel) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-mac-x64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-mac-x64.dmg) |
-| **Linux** (x64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-linux-amd64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-linux-x86_64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-linux-x64.tar.gz) |
-| **Linux** (ARM64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-linux-arm64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-linux-arm64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.0/Stremio-Premium-1.0.0-linux-arm64.tar.gz) |
+| **Windows** (x64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-x64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-x64-Portable.exe) |
+| **Windows** (ARM64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-arm64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-arm64-Portable.exe) |
+| **macOS** (Apple Silicon) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-arm64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-arm64.dmg) |
+| **macOS** (Intel) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-x64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-x64.dmg) |
+| **Linux** (x64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-amd64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x86_64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x64.tar.gz) |
+| **Linux** (ARM64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.tar.gz) |
 
 The streaming server is set up automatically on first launch, using FFmpeg if it's already installed. Uninstalling removes everything the app stored, including your sign-in.
 
