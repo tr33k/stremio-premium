@@ -6,6 +6,7 @@
 - Peers, speed and media info are no longer checked while the player controls are hidden. The file's details are read when it starts instead of over and over.
 - Age rating, peers/clock and skip button restyled to match Stremio's own player controls.
 - Media info comes from what mpv is decoding, including Atmos, DTS-HD MA, DTS:X, HDR10+ and Dolby Vision, so a wrong release name no longer shows wrong info. Adds bit depth and frame rate.
+- Add-on subtitles (OpenSubtitles etc.) now show in the media row too.
 - Linux .deb: installs the ALSA sound library it needs.
 
 ## 1.0.0

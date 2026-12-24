@@ -13,6 +13,7 @@ import { controlsShown, getPlayerContainer, getVideo, isPlayerRoute } from "../p
 import { ContainerInfo, probeContainer } from "./containerProbe";
 import { EMPTY_NET, NetInfo, StreamInfo, readNetInfo, readStreamInfo } from "./streamData";
 import { ProbeState, formatClock, languageName, mediaInfo } from "./labels";
+import { createAddonSubtitleReader } from "./addonSubtitle";
 import { TrackLabels, escapeHtml, mediaRowHtml } from "./mediaRow";
 import { MOON_ICON, OVERLAY_CSS, ROOT_ID, SUN_ICON } from "./styles";
 
@@ -40,6 +41,7 @@ let probeState: ProbeState = "pending";
 let detailReads = 0;
 let lastMpvRead = 0;
 let audioTrackId: unknown = null;
+const addonSub = createAddonSubtitleReader();
 let lastNetPoll = 0;
 let lastMetaPoll = 0;
 let netBusy = false;
@@ -207,8 +209,9 @@ function renderTop(root: HTMLElement, video: HTMLVideoElement | null): void {
 function trackLabels(audio: Record<string, any> | null, sub: Record<string, any> | null): TrackLabels {
     return {
         audioLanguage: audio ? languageName(audio.lang) || audio.title || "" : "",
-        subtitle: sub ? languageName(sub.lang) || sub.title || "Subtitles" : "",
-        subtitleSource: sub?.external ? "add-on" : "",
+        subtitle: sub ? languageName(sub.lang) || sub.title || "Subtitles"
+            : addonSub.language !== null ? languageName(addonSub.language) || "Subtitles" : "",
+        subtitleSource: sub ? (sub.external ? "add-on" : "") : addonSub.language !== null ? "add-on" : "",
     };
 }
 
@@ -219,7 +222,7 @@ function renderCard(root: HTMLElement, video: HTMLVideoElement | null): void {
     const audio = selectedTrack("audio");
     const sub = selectedTrack("sub");
     // runs twice a second: skip the parsing when nothing came in
-    const inputs = [card, mpvStats, container, probeState, net.size, net.fileName, info, video?.videoWidth, video?.videoHeight, audio, sub];
+    const inputs = [card, mpvStats, container, probeState, net.size, net.fileName, info, video?.videoWidth, video?.videoHeight, audio, sub, addonSub.language];
     if (inputs.every((v, i) => v === cardInputs[i])) return;
     cardInputs = inputs;
 
@@ -298,6 +301,7 @@ function reset(): void {
     detailReads = 0;
     lastMpvRead = 0;
     audioTrackId = null;
+    addonSub.reset();
     cardInputs = [];
     container = null;
     containerFor = "";
@@ -348,6 +352,8 @@ function tick(): void {
         void pollNetwork();
     }
 
+    addonSub.update(visible && !selectedTrack("sub"), now);
+
     applyControls(root, controlsVisible, video);
     root.classList.toggle("show-card", paused);
     if (paused || controlsVisible) renderCard(root, video);
@@ -371,6 +377,11 @@ function hookMediaEvents(): void {
     };
     // media events don't bubble, so use capture
     for (const type of ["pause", "play", "playing"]) document.addEventListener(type, onChange, true);
+    document.addEventListener("click", (e) => {
+        if (!loop.running || !(e.target instanceof Element) || !e.target.closest('[class*="subtitles-menu-"]')) return;
+        // give Stremio a moment to save the choice
+        setTimeout(() => { addonSub.recheck(); if (isPlayerRoute()) tick(); }, 300);
+    }, true);
 }
 
 export function setupPlayerInfoOverlay(): void {
