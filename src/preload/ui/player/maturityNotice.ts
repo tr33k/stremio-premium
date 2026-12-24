@@ -291,25 +291,16 @@ function injectStyles(): void {
             z-index: 6;
             isolation: isolate;
             display: flex;
-            align-items: stretch;
-            gap: 0.7rem;
+            align-items: center;
+            gap: 1rem;
             max-width: calc(100vw - 8rem);
-            color: #fff;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 12px rgba(0, 0, 0, 0.35);
+            color: var(--player-foreground-color, rgba(255, 255, 255, 0.9));
+            text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
             pointer-events: none;
             opacity: 0;
-            transform: translateX(-8px);
-            transition: opacity 0.5s ease, transform 0.5s ease;
+            transition: opacity 0.4s ease;
         }
-        /* soft shade behind the text so it reads on bright scenes, fades out on all sides */
-        #${ROOT_ID}::before {
-            content: "";
-            position: absolute;
-            inset: -2.2rem -7rem -2.2rem -3.5rem;
-            z-index: -1;
-            background: radial-gradient(closest-side, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.28) 55%, transparent);
-        }
-        #${ROOT_ID}.visible { opacity: 1; transform: none; }
+        #${ROOT_ID}.visible { opacity: 1; }
 
         /* title moves out of the way while the notice is up */
         ${NAV_ITEMS} { transition: opacity 0.5s ease; }
@@ -317,28 +308,20 @@ function injectStyles(): void {
             opacity: 0 !important;
             pointer-events: none !important;
         }
-        #${ROOT_ID} .emn-bar {
-            flex: 0 0 3px;
-            border-radius: 2px;
-            background: var(--emn-tone, #f0a020);
-        }
-        #${ROOT_ID} .emn-text {
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            gap: 0.1rem;
-            line-height: 1.2;
-            min-width: 0;
-        }
         #${ROOT_ID} .emn-age {
-            font-size: 1.15rem;
-            font-weight: 800;
-            letter-spacing: 0.02em;
+            flex: none;
+            padding: 0.3rem 0.55rem;
+            border-radius: 0.25rem;
+            background: var(--foreground-color-primary, #fff9eb);
+            color: #111;
+            font-size: 1.05rem;
+            font-weight: 700;
+            line-height: 1;
+            text-shadow: none;
         }
         #${ROOT_ID} .emn-why {
-            font-size: 0.85rem;
+            font-size: 1rem;
             font-weight: 500;
-            opacity: 0.92;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -353,39 +336,23 @@ function describe(reason: Reason): string {
 }
 
 // green for kids stuff, amber for teens, red for adults
-function toneFor(label: string): string {
-    const l = label.toUpperCase().replace(/\s+/g, "");
-    if (/^(G|PG|TV-?(Y|Y7|G|PG)|U|ALLAGES)$/.test(l)) return "#3fb950";
-    if (/^(R|NC-?17|X|TV-?MA)$/.test(l)) return "#e5484d";
-    if (l === "PG-13" || l === "TV-14") return "#f0a020";
-    const age = Number.parseInt(l, 10);
-    if (Number.isFinite(age)) return age <= 7 ? "#3fb950" : age <= 13 ? "#f0a020" : age <= 16 ? "#f07020" : "#e5484d";
-    return "#f0a020";
-}
-
 function show(n: Notice): void {
     injectStyles();
     document.getElementById(ROOT_ID)?.remove();
     const root = document.createElement("div");
     root.id = ROOT_ID;
 
-    root.style.setProperty("--emn-tone", toneFor(n.label));
-
-    const bar = document.createElement("span");
-    bar.className = "emn-bar";
-    const text = document.createElement("span");
-    text.className = "emn-text";
     const age = document.createElement("span");
     age.className = "emn-age";
     age.textContent = n.label;
-    text.appendChild(age);
+    root.appendChild(age);
     if (n.reasons.length) {
         const why = document.createElement("span");
         why.className = "emn-why";
-        why.textContent = n.reasons.map(describe).join(", ");
-        text.appendChild(why);
+        const text = n.reasons.map(describe).join(", ");
+        why.textContent = text.charAt(0).toUpperCase() + text.slice(1);
+        root.appendChild(why);
     }
-    root.append(bar, text);
 
     document.body.appendChild(root);
     placeOverTitle(root);

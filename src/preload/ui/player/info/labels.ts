@@ -1,5 +1,6 @@
-// Builds the pause card chips: resolution · codec · SDR/HDR/DV · audio · size.
-// No DOM/network here. mpv wins over the file header, which wins over the release name.
+// Builds the values for the media row: resolution, codec, fps, SDR/HDR/DV, audio, size.
+// No DOM/network here. What mpv decodes wins, then the file header. The release name is
+// only used when neither can be read, since it can be wrong.
 import { PlaybackStats } from "../../../../interfaces/PlayerEnhancements";
 import { ContainerInfo } from "./containerProbe";
 import { MediaTags, audioLabel, parseMediaTags } from "./mediaTags";
@@ -76,14 +77,6 @@ export function mpvChannelLayout(raw: string | null | undefined): string {
     return count ? channelLayout(Number(count[1])) : "";
 }
 
-// 2 -> "Stereo"
-export function channelsLabel(count: number | undefined): string {
-    if (!count) return "";
-    if (count === 1) return "Mono";
-    if (count === 2) return "Stereo";
-    return channelLayout(count);
-}
-
 const LANGUAGE_NAMES: Record<string, string> = {};
 // "eng" / "en" -> "English" (mpv gives 639-2 or 639-1)
 export function languageName(code: string | undefined): string {
@@ -102,36 +95,65 @@ export function languageName(code: string | undefined): string {
     return LANGUAGE_NAMES[key];
 }
 
-// SDR / HDR10 / HDR10+ / HLG / DV variants. The header tells us PQ/HLG and DV,
-// HDR10+ is only in the bitstream so that one comes from the name.
-export function dynamicRangeLabel(mpvGamma: string, c: ContainerInfo | null, fromName: string, haveVideo: boolean, nameHint = fromName): string {
-    const nameHdr10Plus = nameHint.includes("HDR10+");
-    const transfer = mpvGamma === "pq" ? "pq" : mpvGamma === "hlg" ? "hlg" : mpvGamma ? "sdr" : c?.transfer || "";
-    const dv = !!c?.dolbyVision || fromName.startsWith("DV");
+// SDR / HDR10 / HDR10+ / HLG / DV variants
+export function dynamicRangeLabel(mpv: PlaybackStats | null, c: ContainerInfo | null, fromName: string, haveVideo: boolean, nameHint = fromName): string {
+    const gamma = String(mpv?.colorGamma || "").toLowerCase();
+    const transfer = gamma === "pq" ? "pq" : gamma === "hlg" ? "hlg" : gamma ? "sdr" : c?.transfer || "";
+    // the header doesn't have HDR10+, so without mpv only the name can tell
+    const hdr10Plus = gamma ? !!mpv?.hdr10Plus : nameHint.includes("HDR10+");
+    const dvProfile = mpv?.dolbyVisionProfile ?? c?.dvProfile ?? null;
 
-    if (dv) {
+    if (dvProfile !== null || c?.dolbyVision || fromName.startsWith("DV")) {
         // profile 5 is DV only, 7 and 8.1 have an HDR10 base layer
-        if (c?.dvProfile === 5) return "DV";
+        if (dvProfile === 5) return "DV";
         if (transfer === "hlg") return "DV HLG"; // profile 8.4
-        const hdrBase = transfer === "pq" || c?.dvProfile === 7 || c?.dvProfile === 8 || /DV HDR/.test(fromName);
-        return hdrBase ? (nameHdr10Plus ? "DV HDR10+" : "DV HDR") : "DV";
+        const hdrBase = transfer === "pq" || dvProfile === 7 || dvProfile === 8 || /DV HDR/.test(fromName);
+        return hdrBase ? (hdr10Plus ? "DV HDR10+" : "DV HDR") : "DV";
     }
-    if (transfer === "pq") return nameHdr10Plus ? "HDR10+" : "HDR10";
+    if (transfer === "pq") return hdr10Plus ? "HDR10+" : "HDR10";
     if (transfer === "hlg") return "HLG";
     if (transfer === "sdr") return "SDR";
     if (fromName) return fromName;
     return haveVideo ? "SDR" : ""; // releases only label HDR
 }
 
-// "DD+ Atmos 7.1": codec/channels from the file, Atmos + DTS-HD flavour from the name
+// mpv's codec-profile tells the DTS flavours apart
+function dtsLabel(profile: string): string {
+    if (/DTS:X/i.test(profile)) return "DTS:X";
+    if (/DTS-HD MA/i.test(profile)) return "DTS-HD MA";
+    if (/DTS-HD/i.test(profile)) return "DTS-HD";
+    return "DTS";
+}
+
+export function audioChannels(mpv: PlaybackStats | null, c: ContainerInfo | null, tags: MediaTags): string {
+    return mpvChannelLayout(mpv?.audioChannels) || channelLayout(c?.channels || 0) || tags.channels;
+}
+
+// "DD+ Atmos 7.1"
 export function audioInfoLabel(mpv: PlaybackStats | null, c: ContainerInfo | null, tags: MediaTags, nameTags: MediaTags = tags): string {
-    const mpvFormat = mpv?.audioCodec ? audioCodecLabel(String(mpv.audioCodec)) : "";
-    let format = mpvFormat || c?.audioCodec || tags.audioFormat;
-    // header just says DTS, the name can tell us MA / DTS:X
+    const channels = audioChannels(mpv, c, tags);
+    if (mpv?.audioCodec) {
+        const profile = String(mpv.audioProfile || "");
+        const codec = audioCodecLabel(String(mpv.audioCodec));
+        return audioLabel(codec === "DTS" ? dtsLabel(profile) : codec, /atmos/i.test(profile), channels);
+    }
+    // header only: it just says DTS and never mentions Atmos, the name has to fill that in
+    let format = c?.audioCodec || tags.audioFormat;
     if (format === "DTS" && nameTags.audioFormat.startsWith("DTS")) format = nameTags.audioFormat;
-    const channels = mpvChannelLayout(mpv?.audioChannels) || channelLayout(c?.channels || 0) || tags.channels;
     const atmosCapable = format === "DD+" || format === "TrueHD" || (!format && tags.atmos);
     return audioLabel(format, nameTags.atmos && atmosCapable, channels);
+}
+
+// 10 for "Main 10" / p010 / yuv420p10
+export function bitDepth(mpv: PlaybackStats | null): number {
+    const m = String(mpv?.pixelFormat || "").match(/^p0(1[02])|p(1[02])(?:le|be)?$/i);
+    if (m) return Number(m[1] || m[2]);
+    return /\b10\b/.test(String(mpv?.videoProfile || "")) ? 10 : 8;
+}
+
+// 23.976 -> "23.976 fps", 25 -> "25 fps"
+export function fpsLabel(fps: number | null | undefined): string {
+    return fps && fps > 1 && fps < 1000 ? `${Number(fps.toFixed(3))} fps` : "";
 }
 
 export type ProbeState = "pending" | "done" | "failed";
@@ -150,23 +172,39 @@ export interface MediaSources {
     sizeLabel: string;
 }
 
-export function mediaChips(s: MediaSources): string[] {
+export interface MediaInfo {
+    resolution: string; // "4K"
+    video: string[]; // "HEVC 10-bit", "23.976 fps", "HDR10"
+    audio: string; // "DD+ Atmos 5.1"
+    channels: string; // "5.1"
+    size: string;
+}
+
+export function mediaInfo(s: MediaSources): MediaInfo {
     const nameTags = parseMediaTags(...s.names);
-    // codec/HDR/audio come from the file. the name is only a fallback when the file
-    // can't be read (and not while we're still reading it)
-    const tags = s.probeState === "failed" || s.mpv ? nameTags
+    // the name is only a fallback when the file can't be read (and not while we're
+    // still reading it or mpv is already decoding)
+    const decoding = !!s.mpv?.videoCodec;
+    const tags = s.probeState === "failed" && !decoding ? nameTags
         : { ...nameTags, codec: "", dynamicRange: "", audioFormat: "", channels: "", atmos: false };
     const c = s.container;
 
     const res = s.mpv?.height ? resolutionLabel(Number(s.mpv.height), Number(s.mpv.width || 0))
         : c?.height ? resolutionLabel(c.height, c.width)
         : tags.resolution || resolutionLabel(s.videoHeight, s.videoWidth);
-    const codec = s.mpv?.videoCodec ? videoCodecLabel(String(s.mpv.videoCodec)) : c?.videoCodec || tags.codec;
+    const codecName = s.mpv?.videoCodec ? videoCodecLabel(String(s.mpv.videoCodec)) : c?.videoCodec || tags.codec;
+    const codec = codecName && bitDepth(s.mpv) > 8 ? `${codecName} ${bitDepth(s.mpv)}-bit` : codecName;
     // only guess SDR once the header is done
-    const canGuessSdr = !!(res || codec) && (s.probeState !== "pending" || !!s.mpv);
-    const range = dynamicRangeLabel(String(s.mpv?.colorGamma || "").toLowerCase(), c, tags.dynamicRange, canGuessSdr, nameTags.dynamicRange);
+    const canGuessSdr = !!(res || codec) && (s.probeState !== "pending" || decoding);
+    const range = dynamicRangeLabel(s.mpv, c, tags.dynamicRange, canGuessSdr, nameTags.dynamicRange);
     const audio = audioInfoLabel(s.mpv, c, tags, nameTags);
     const size = s.sizeBytes ? formatBytes(s.sizeBytes) : s.sizeLabel;
 
-    return [res, codec, range, audio, size].filter(Boolean);
+    return {
+        resolution: res,
+        video: [codec, fpsLabel(s.mpv?.containerFps), range].filter(Boolean),
+        audio,
+        channels: audioChannels(s.mpv, c, tags),
+        size,
+    };
 }

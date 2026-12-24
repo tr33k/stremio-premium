@@ -735,6 +735,10 @@ class MpvPlayerController {
             path: getStr('path'),
             videoCodec: getStr('video-codec'),
             videoFormat: getStr('video-format'),
+            videoProfile: getStr('current-tracks/video/codec-profile'),
+            dolbyVisionProfile: getInt('current-tracks/video/dolby-vision-profile'),
+            // mpv only has per-scene brightness when the frames carry HDR10+ metadata
+            hdr10Plus: getNum('video-params/scene-max-r') !== null,
             width: getInt('width'),
             height: getInt('height'),
             dwidth: getInt('dwidth'),
@@ -752,6 +756,7 @@ class MpvPlayerController {
             sigPeak: getNum('video-params/sig-peak'),
             pixelFormat: getStr('video-params/pixelformat'),
             audioCodec: getStr('audio-codec-name'),
+            audioProfile: getStr('current-tracks/audio/codec-profile'),
             audioChannels: getStr('audio-params/hr-channels') ?? getStr('audio-params/channels'),
             audioSampleRate: getInt('audio-params/samplerate'),
             audioBitrate: getNum('audio-bitrate'),

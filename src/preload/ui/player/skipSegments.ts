@@ -67,10 +67,16 @@ interface PlaybackTarget {
 }
 
 const LABELS: Record<SegmentKind, string> = {
-    intro: "Skip Intro",
-    recap: "Skip Recap",
-    credits: "Skip Credits",
-    preview: "Skip Preview",
+    intro: "Skip intro",
+    recap: "Skip recap",
+    credits: "Skip credits",
+    preview: "Skip preview",
+};
+const SEGMENT_NAMES: Record<SegmentKind, string> = {
+    intro: "Intro",
+    recap: "Recap",
+    credits: "Credits",
+    preview: "Preview",
 };
 const AUTO_SKIP_KINDS: ReadonlySet<SegmentKind> = new Set(["intro", "recap"]);
 const MARKER_COLORS: Record<SegmentKind, string> = {
@@ -453,72 +459,52 @@ function injectStyles(): void {
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
+        /* same surface, corners and right edge as Stremio's player menus */
         #${WRAP_ID} {
             position: fixed;
-            right: 3rem;
+            right: 4rem;
             bottom: 8.5rem;
             z-index: 10;
             display: flex;
-            align-items: stretch;
             overflow: hidden;
-            border: 2px solid rgba(255, 255, 255, 0.85);
-            border-radius: 0.4rem;
-            background: rgba(20, 20, 20, 0.72);
-            backdrop-filter: blur(6px);
+            border-radius: var(--border-radius, 0.75rem);
+            background: var(--modal-background-color, rgb(12, 38, 35));
             opacity: 0;
-            transform: translateY(8px);
-            transition: opacity 0.25s ease, transform 0.25s ease;
+            transition: opacity 0.2s ease;
             pointer-events: none;
         }
         #${WRAP_ID}.visible {
             opacity: 1;
-            transform: none;
             pointer-events: auto;
         }
         #${BUTTON_ID}, #${CLOSE_ID} {
-            position: relative;
-            display: inline-flex;
+            display: flex;
             align-items: center;
+            height: 3.5rem;
             border: none;
             background: transparent;
-            color: #fff;
+            color: var(--foreground-color-primary, #fff9eb);
             cursor: pointer;
-            transition: background-color 0.15s ease, color 0.15s ease;
         }
         #${BUTTON_ID} {
-            gap: 0.6rem;
-            padding: 0.75rem 1.4rem;
-            font-size: 1.05rem;
+            padding: 0 0.75rem 0 1.5rem;
+            font-size: 1.1rem;
             font-weight: 600;
-            letter-spacing: 0.02em;
         }
         #${CLOSE_ID} {
-            justify-content: center;
-            padding: 0 0.95rem;
-            border-left: 1px solid rgba(255, 255, 255, 0.35);
-            color: rgba(255, 255, 255, 0.75);
+            padding: 0 1.25rem 0 0.75rem;
+            opacity: 0.6;
         }
         #${BUTTON_ID}:hover, #${BUTTON_ID}:focus-visible,
         #${CLOSE_ID}:hover, #${CLOSE_ID}:focus-visible {
-            background: rgba(255, 255, 255, 0.95);
-            color: #000;
+            background: var(--surface-background-color, rgba(209, 242, 222, 0.09));
+            opacity: 1;
             outline: none;
         }
-        #${BUTTON_ID} svg { width: 1.2rem; height: 1.2rem; fill: currentColor; }
-        #${CLOSE_ID} svg { width: 0.85rem; height: 0.85rem; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
-        #${BUTTON_ID} .enhanced-skip-progress {
-            position: absolute;
-            left: 0;
-            bottom: 0;
-            height: 3px;
-            background: currentColor;
-            opacity: 0.6;
-        }
+        #${CLOSE_ID} svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
     `;
     document.head.appendChild(style);
 }
-
-const SKIP_ICON = '<svg viewBox="0 0 24 24"><path d="M4 5.5v13a1 1 0 0 0 1.55.83L14 13.7v4.8a1 1 0 0 0 1.55.83l9-6.5a1 1 0 0 0 0-1.66l-9-6.5A1 1 0 0 0 14 5.5v4.8L5.55 4.67A1 1 0 0 0 4 5.5z" transform="scale(.9) translate(0 1.3)"/></svg>';
 
 const CLOSE_ICON = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
@@ -559,17 +545,13 @@ function getButton(): HTMLButtonElement {
     return button;
 }
 
-function showButton(segment: Segment, time: number, duration: number): void {
+function showButton(segment: Segment): void {
     const button = getButton();
     const label = LABELS[segment.kind];
     if (button.dataset.label !== label) {
         button.dataset.label = label;
-        button.innerHTML = `${SKIP_ICON}<span>${label}</span><span class="enhanced-skip-progress"></span>`;
+        button.textContent = label;
     }
-    const end = segment.end ?? duration;
-    const progress = end > segment.start ? Math.min(1, (time - segment.start) / (end - segment.start)) : 0;
-    const bar = button.querySelector<HTMLElement>(".enhanced-skip-progress");
-    if (bar) bar.style.width = `${(progress * 100).toFixed(1)}%`;
     const wrap = document.getElementById(WRAP_ID);
     if (wrap && !wrap.classList.contains("visible")) wrap.classList.add("visible");
 }
@@ -602,7 +584,7 @@ function renderMarkers(duration: number): void {
         const end = Math.min(segment.end ?? duration, duration);
         if (end <= segment.start) continue;
         const mark = document.createElement("div");
-        mark.title = LABELS[segment.kind].replace("Skip ", "");
+        mark.title = SEGMENT_NAMES[segment.kind];
         Object.assign(mark.style, {
             position: "absolute",
             left: `${(segment.start / duration) * 100}%`,
@@ -769,7 +751,7 @@ function tick(): void {
     }
     if (isAutoSkipEnabled() && AUTO_SKIP_KINDS.has(segment.kind) && !handled.has(segment.id ?? "")) {
         logger.info(`Auto-skipping ${segment.kind} (${segment.start.toFixed(1)}s -> ${segment.end?.toFixed(1) ?? "end"}s)`);
-        Helpers.createToast("enhanced-auto-skip", "Skipped", `${LABELS[segment.kind].replace("Skip ", "")} skipped automatically`, "info", 2000);
+        Helpers.createToast("enhanced-auto-skip", "Skipped", `${SEGMENT_NAMES[segment.kind]} skipped automatically`, "info", 2000);
         skip(segment);
         return;
     }
@@ -777,7 +759,7 @@ function tick(): void {
         hideButton();
         return;
     }
-    showButton(segment, time, duration);
+    showButton(segment);
 }
 
 const loop = createFeatureLoop({

@@ -10,6 +10,8 @@ export const OVERLAY_CSS = `
             color: #fff;
             font-family: inherit;
         }
+        /* Stremio clips every element, that cuts off the TV stand and the dot's glow */
+        #${ROOT_ID} * { overflow: visible; }
         #${ROOT_ID} .epi-fade { opacity: 0; transition: opacity 0.3s ease; }
         /* follows Stremio's controls: shows instantly, fades out over 200ms */
         #${ROOT_ID} .epi-top { opacity: 0; transition: opacity 200ms; }
@@ -17,39 +19,40 @@ export const OVERLAY_CSS = `
         #${ROOT_ID}.show-card .epi-card,
         #${ROOT_ID}.show-card .epi-shade { opacity: 1; }
 
-        /* status bar in the top row, left of the fullscreen button */
+        /* plain text in Stremio's top row, lined up with the title and the fullscreen button */
         #${ROOT_ID} .epi-status {
             position: absolute;
-            top: 1.55rem;
-            right: 5.6rem;
+            top: 1rem;
+            right: 6rem;
             display: flex;
             align-items: center;
-            gap: 0.6rem;
-            height: 2.1rem;
-            padding: 0 0.9rem;
-            border-radius: 999px;
-            /* no backdrop blur: it gets redone for every video frame */
-            background: rgba(0, 0, 0, 0.6);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            font-size: 0.85rem;
-            font-weight: 600;
+            gap: 1.5rem;
+            height: 4rem;
+            color: var(--player-foreground-color, rgba(255, 255, 255, 0.9));
+            font-size: 1rem;
+            font-weight: 500;
             font-variant-numeric: tabular-nums;
+            text-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
             white-space: nowrap;
         }
-        #${ROOT_ID} .epi-net-group { display: flex; align-items: center; gap: 0.45rem; }
-        #${ROOT_ID} .epi-net-group[hidden], #${ROOT_ID} .epi-vsep[hidden], #${ROOT_ID} .epi-ends:empty { display: none; }
-        /* whole pixels and no blur glow: at 0.45rem it rendered lopsided over the video */
-        #${ROOT_ID} .epi-dot {
-            display: block; flex: 0 0 8px; box-sizing: border-box;
-            width: 8px; height: 8px; border-radius: 50%;
-            background: #22c55e; box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
+        #${ROOT_ID} .epi-net { display: flex; gap: 1rem; }
+        #${ROOT_ID} .epi-net:empty, #${ROOT_ID} .epi-ends:empty { display: none; }
+        /* swarm health: green, orange under 5 peers, red with none */
+        #${ROOT_ID} .epi-peers { display: flex; align-items: center; gap: 0.6rem; }
+        #${ROOT_ID} .epi-peers::before {
+            content: "";
+            width: 0.5rem;
+            height: 0.5rem;
+            border-radius: 50%;
+            background: var(--epi-health, #22c55e);
+            box-shadow: 0 0 0.5rem var(--epi-health, #22c55e);
         }
-        #${ROOT_ID} .epi-dot.weak { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22); }
-        #${ROOT_ID} .epi-dot.dead { background: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.22); }
-        #${ROOT_ID} .epi-sep { opacity: 0.55; }
-        #${ROOT_ID} .epi-vsep { width: 1px; height: 1rem; background: rgba(255, 255, 255, 0.25); }
-        #${ROOT_ID} .epi-time { font-weight: 700; }
-        #${ROOT_ID} .epi-ends { opacity: 0.7; font-weight: 500; }
+        #${ROOT_ID} .epi-net.weak { --epi-health: var(--warning-color, #ffb158); }
+        #${ROOT_ID} .epi-net.dead { --epi-health: var(--danger-color, #ff767a); }
+        #${ROOT_ID} .epi-clock { display: flex; align-items: center; gap: 0.6rem; }
+        #${ROOT_ID} .epi-sky { display: flex; }
+        #${ROOT_ID} .epi-sky svg { width: 1.35rem; height: 1.35rem; fill: none; }
+        #${ROOT_ID} .epi-ends { opacity: 0.6; }
 
         #${ROOT_ID} .epi-shade {
             position: absolute;
@@ -95,34 +98,54 @@ export const OVERLAY_CSS = `
             margin-bottom: 0.9rem;
             text-shadow: 0 2px 12px rgba(0,0,0,0.6);
         }
-        #${ROOT_ID} .epi-chips {
+        #${ROOT_ID} .epi-media {
             display: flex;
             flex-wrap: wrap;
             align-items: center;
-            gap: 0.5rem;
+            gap: 0.6rem 1.7rem;
+            color: var(--player-foreground-color, rgba(255, 255, 255, 0.9));
+            font-size: 1rem;
+            font-weight: 500;
+            text-shadow: 0 0 4px rgba(0, 0, 0, 0.7);
         }
-        #${ROOT_ID} .epi-chip {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.35rem;
-            padding: 0.3rem 0.75rem;
-            border-radius: 999px;
-            background: rgba(0, 0, 0, 0.5);
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            font-size: 0.85rem;
+        #${ROOT_ID} .epi-item { display: flex; align-items: center; gap: 0.7rem; white-space: nowrap; }
+        #${ROOT_ID} .epi-dim { opacity: 0.7; }
+        #${ROOT_ID} .epi-tv {
+            position: relative;
+            padding: 0.25rem 0.55rem;
+            border: 2px solid currentColor;
+            border-radius: 0.25rem;
             font-weight: 700;
-            white-space: nowrap;
+            line-height: 1.2;
         }
-        #${ROOT_ID} .epi-chip svg { width: 0.9rem; height: 0.9rem; fill: currentColor; }
-        #${ROOT_ID} .epi-divider {
-            width: 1px; height: 1.3rem; background: rgba(255,255,255,0.3); margin: 0 0.2rem;
+        #${ROOT_ID} .epi-tv::after {
+            content: "";
+            position: absolute;
+            left: 28%;
+            right: 28%;
+            bottom: -6px;
+            height: 2px;
+            background: currentColor;
+        }
+        #${ROOT_ID} .epi-speakers { width: 2.1rem; height: 2.1rem; fill: #ffd38a; }
+        #${ROOT_ID} .epi-speakers .off { fill: #fff; opacity: 0.25; }
+        #${ROOT_ID} .epi-speakers .seat { fill: #fff; opacity: 0.6; }
+        #${ROOT_ID} .epi-speakers .height { fill: none; stroke: #ffd38a; stroke-width: 1; }
+        #${ROOT_ID} .epi-sub {
+            padding: 0.2rem 0.6rem;
+            border-radius: 0.2rem;
+            background: rgba(0, 0, 0, 0.65);
+            color: #ffe9b0;
+            text-shadow: none;
         }
         #${ROOT_ID} .epi-facts {
-            margin-top: 0.6rem;
+            display: flex;
+            gap: 1rem;
+            margin-top: 0.9rem;
             font-size: 0.95rem;
             opacity: 0.75;
         }
 `;
 
-export const AUDIO_ICON = '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.48 4.48 0 0 0 16.5 12z"/></svg>';
-export const SUB_ICON = '<svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM11 11H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>';
+export const SUN_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5" fill="#ffd38a"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="#ffd38a" stroke-width="1.8" stroke-linecap="round"/></svg>';
+export const MOON_ICON = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="#b9c8ff"/></svg>';
