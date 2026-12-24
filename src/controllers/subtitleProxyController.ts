@@ -16,8 +16,28 @@ const ALLOWED_ORIGIN = new URL(URLS.STREMIO_WEB).origin;
 
 const FETCH_TIMEOUT_MS = 10_000;
 const RAW_PROBE_TIMEOUT_MS = 5_000;
+const RETRY_AFTER_MS = 2_000; // no answer by then: ask a second time, first answer wins
+const GRACE_MS = 1_000; // how much longer to wait for the other copy once one is there
 const MAX_SUBTITLE_BYTES = 10 * 1024 * 1024; // 10 MB
 const UTF8_CACHE_MAX_ENTRIES = 200;
+
+interface SubtitleFile {
+    status: number;
+    contentType: string;
+    bytes: Uint8Array;
+}
+
+const wait = (ms: number): Promise<null> => new Promise((resolve) => setTimeout(() => resolve(null), ms));
+
+const isOk = (file: SubtitleFile | null): file is SubtitleFile =>
+    file !== null && file.status >= 200 && file.status < 300;
+
+// the letters an encoding mix-up would break
+function specialLetters(bytes: Uint8Array): string {
+    const text = new TextDecoder('utf-8').decode(bytes);
+    // eslint-disable-next-line no-control-regex
+    return repairUtf8Mojibake(text).replace(/[\x00-\x7f\ufeff]/g, '');
+}
 
 /**
  * Localhost-only HTTP proxy that fixes UTF-8-as-Windows-1252 subtitle encoding corruption:
@@ -172,11 +192,7 @@ class SubtitleProxyController {
         this.rawUtf8Cache.set(rawSubs5Url, valid);
     }
 
-    private async fetchBytes(url: string, timeoutMs: number): Promise<{
-        status: number;
-        contentType: string;
-        bytes: Uint8Array;
-    } | null> {
+    private async fetchBytes(url: string, timeoutMs: number): Promise<SubtitleFile | null> {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
@@ -198,6 +214,68 @@ class SubtitleProxyController {
         } finally {
             clearTimeout(timer);
         }
+    }
+
+    // one stuck connection shouldn't hold up the subtitle
+    private async fetchWithRetry(url: string): Promise<SubtitleFile | null> {
+        const first = this.fetchBytes(url, FETCH_TIMEOUT_MS);
+        const early = await Promise.race([first, wait(RETRY_AFTER_MS)]);
+        if (early) return early;
+        return this.firstOk([first, this.fetchBytes(url, FETCH_TIMEOUT_MS)]);
+    }
+
+    private async firstOk(files: Array<Promise<SubtitleFile | null>>): Promise<SubtitleFile | null> {
+        try {
+            return await Promise.any(files.map(async (file) => {
+                const result = await file;
+                if (!isOk(result)) throw new Error('no file');
+                return result;
+            }));
+        } catch {
+            // none worked, pass on the error status if there is one
+            return (await Promise.all(files)).find((file) => file !== null) ?? null;
+        }
+    }
+
+    // Gets the re-encoded file and the raw one at the same time. The raw one tells if the
+    // re-encoding broke anything, and is used if it did.
+    private async fetchSubs5(
+        targetUrl: string,
+        info: NonNullable<ReturnType<typeof extractSubs5Info>>
+    ): Promise<SubtitleFile | null> {
+        const fetchFromRaw = (): Promise<SubtitleFile | null> => this.fetchWithRetry(
+            info.isLocalVtt ? rewriteLocalVttFrom(targetUrl, info.rawSubs5Url) : info.rawSubs5Url
+        );
+
+        const cached = this.rawUtf8Cache.get(info.rawSubs5Url);
+        if (cached === true) {
+            const file = await fetchFromRaw();
+            return isOk(file) ? file : this.fetchWithRetry(targetUrl);
+        }
+        const original = this.fetchWithRetry(targetUrl);
+        if (cached === false) return original;
+
+        const probe = this.fetchBytes(info.rawSubs5Url, RAW_PROBE_TIMEOUT_MS).then((file) => {
+            if (!isOk(file)) return null;
+            const valid = isValidUtf8(file.bytes);
+            this.cacheRawUtf8Result(info.rawSubs5Url, valid);
+            return valid ? file : null;
+        });
+        const raw = await Promise.race([
+            probe,
+            original.then((file) => (isOk(file) ? wait(GRACE_MS) : probe)),
+        ]);
+        if (!raw) return original;
+        if (!info.isLocalVtt) return raw;
+
+        // the player needs it converted by the streaming server, so the raw file can't be
+        // used as it is. most of the time the converted one we already asked for is fine
+        const letters = specialLetters(raw.bytes);
+        const intact = original.then((file) => (isOk(file) && specialLetters(file.bytes) === letters ? file : null));
+        const early = await Promise.race([intact, wait(GRACE_MS)]);
+        if (early) return early;
+        const file = await this.firstOk([intact, fetchFromRaw()]);
+        return isOk(file) ? file : original;
     }
 
     private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -249,41 +327,12 @@ class SubtitleProxyController {
             return;
         }
 
-        // Option 1: For subs*.strem.io/.../subencoding-stremio-utf8/..., probe the raw file
-        // without re-encoding and prefer it whenever it is strictly valid UTF-8.
-        let effectiveUrl = targetUrl;
-        let prefetchedRaw: { status: number; contentType: string; bytes: Uint8Array } | null = null;
+        // Option 1: For subs*.strem.io/.../subencoding-stremio-utf8/..., prefer the raw file
+        // without re-encoding whenever it is strictly valid UTF-8.
         const subs5Info = extractSubs5Info(targetUrl);
-
-        if (subs5Info) {
-            const cached = this.rawUtf8Cache.get(subs5Info.rawSubs5Url);
-            if (cached === true) {
-                effectiveUrl = subs5Info.isLocalVtt
-                    ? rewriteLocalVttFrom(targetUrl, subs5Info.rawSubs5Url)
-                    : subs5Info.rawSubs5Url;
-            } else if (cached === undefined) {
-                const probe = await this.fetchBytes(subs5Info.rawSubs5Url, RAW_PROBE_TIMEOUT_MS);
-                if (probe && probe.status >= 200 && probe.status < 300) {
-                    const rawIsUtf8 = isValidUtf8(probe.bytes);
-                    this.cacheRawUtf8Result(subs5Info.rawSubs5Url, rawIsUtf8);
-                    if (rawIsUtf8) {
-                        if (subs5Info.isLocalVtt) {
-                            effectiveUrl = rewriteLocalVttFrom(targetUrl, subs5Info.rawSubs5Url);
-                        } else {
-                            effectiveUrl = subs5Info.rawSubs5Url;
-                            prefetchedRaw = probe;
-                        }
-                    }
-                }
-            }
-        }
-
-        let upstream = prefetchedRaw ?? await this.fetchBytes(effectiveUrl, FETCH_TIMEOUT_MS);
-
-        // If the rewritten URL failed, transparently fall back to the original URL.
-        if ((!upstream || upstream.status < 200 || upstream.status >= 300) && effectiveUrl !== targetUrl) {
-            upstream = await this.fetchBytes(targetUrl, FETCH_TIMEOUT_MS);
-        }
+        const upstream = subs5Info
+            ? await this.fetchSubs5(targetUrl, subs5Info)
+            : await this.fetchWithRetry(targetUrl);
 
         if (!upstream) {
             res.writeHead(502, {

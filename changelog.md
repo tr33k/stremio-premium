@@ -7,6 +7,7 @@
 - Age rating, peers/clock and skip button restyled to match Stremio's own player controls. The skip button fills up as the intro plays.
 - Media info comes from what mpv is decoding, including Atmos, DTS-HD MA, DTS:X, HDR10+ and Dolby Vision, so a wrong release name no longer shows wrong info. Adds bit depth and frame rate.
 - Add-on subtitles (OpenSubtitles etc.) now show in the media row too.
+- Add-on subtitles load faster, and a stuck download no longer holds them up for 10 seconds or more.
 - Closing the window now quits the app by default. "Close to system tray" is still in the settings, and a saved choice is kept.
 - Top bar: the title and age notice no longer run into the peers and clock.
 - Top bar: shows how much of the file is downloaded, next to the peers and speed.
