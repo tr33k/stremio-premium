@@ -37,6 +37,7 @@ import { setupShaderControls, setShaderControlsState } from "./ui/player/shaderC
 import { setupStatsOverlay } from "./ui/player/statsOverlay";
 import { setupThumbnailPreview, setThumbnailPreviewEnabledState } from "./ui/player/thumbnailPreview";
 import { setupSubtitleSizeControl, setSubtitleScaleState, setSubtitleSizeStepState } from "./ui/player/subtitleSizeControl";
+import { setupPlayerMenuExtras, setMenuExtrasState } from "./ui/player/playerMenuExtras";
 import { setupKeyboardNavigationFix } from "./ui/keyboardNavFix";
 import { setupControllerShim, setNativeGamepadSuppressed } from "./ui/controller/controllerShim";
 import { controllerEngine } from "./ui/controller/controllerEngine";
@@ -189,12 +190,14 @@ window.addEventListener("load", () => {
         setupStatsOverlay();
         setupThumbnailPreview();
         setupSubtitleSizeControl();
+        setupPlayerMenuExtras();
         mpvPlayerAPI.getPlayerPrefs().then((prefs) => {
             setThumbnailPreviewEnabledState(prefs.thumbnailPreview);
             setChapterMarkersEnabledState(prefs.chapterMarkers);
             setShaderControlsState(prefs.shaderPreset, prefs.shaderPresets);
             setSubtitleScaleState(prefs.subScale ?? null);
             setSubtitleSizeStepState(prefs.subSizeStep);
+            setMenuExtrasState(prefs);
             if (prefs.aspectRatio) {
                 currentAspectRatioId = prefs.aspectRatio;
             }

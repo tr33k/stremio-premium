@@ -63,6 +63,8 @@ export interface ThumbnailPayload {
     height: number;
 }
 
+export type SubtitleStyle = 'classic' | 'yellow' | 'boxed';
+
 export interface PlayerEnhancementPrefs {
     thumbnailPreview: boolean;
     chapterMarkers: boolean;
@@ -72,4 +74,6 @@ export interface PlayerEnhancementPrefs {
     aspectRatio: string;
     subScale: number | null;
     subSizeStep: number;
+    subStyle: SubtitleStyle;
+    nightMode: boolean;
 }

@@ -13,7 +13,7 @@ import { trayController } from './trayController';
 import { thumbnailController } from './thumbnailController';
 import { openExternalUrlOrPlaylist } from './externalPlayerController';
 import { subtitleProxyController } from './subtitleProxyController';
-import { ChapterInfo, PlaybackStats, PlayerEnhancementPrefs } from '../interfaces/PlayerEnhancements';
+import { ChapterInfo, PlaybackStats, PlayerEnhancementPrefs, SubtitleStyle } from '../interfaces/PlayerEnhancements';
 
 const logger = getLogger('MpvPlayerController');
 
@@ -78,6 +78,9 @@ const PLAIN_STRING_PROPERTIES = new Set([
     'secondary-sub-text',
 ]);
 
+// brings loud and quiet parts closer together, the limiter keeps it from clipping
+const NIGHT_MODE_FILTER = '@night:lavfi=[acompressor=threshold=0.05:ratio=4:attack=20:release=400:makeup=3,alimiter=limit=0.9:level=disabled]';
+
 const GPU_ERROR_FALLBACK_THRESHOLD = 5;
 const SHARED_TEXTURE_ACK_TIMEOUT_MS = 3000;
 const SOFTWARE_FRAME_ACK_TIMEOUT_MS = 1000;
@@ -99,6 +102,10 @@ function parseSubScale(raw: unknown): number | null {
         return null;
     }
     return Math.round(num * 1000000) / 1000000;
+}
+
+function parseSubStyle(raw: unknown): SubtitleStyle {
+    return raw === 'yellow' || raw === 'boxed' ? raw : 'classic';
 }
 
 function parseSubSizeStep(raw: unknown): number {
@@ -229,6 +236,10 @@ class MpvPlayerController {
     private observedProperties = new Set<string>();
     private lastTimePosSentAt = 0;
     private lastTimePosSentVal = -1;
+    // a file is loading and doesn't play yet. not the same as videoReadyState, that one also
+    // goes by redrawn frames and those can still be from before
+    private awaitingPlayback = false;
+    private heldTimePos: number | null = null;
     private lastCacheTimeSentAt = 0;
     private lastBufferingStateSentAt = 0;
     private mediaEpoch = 0;
@@ -247,6 +258,8 @@ class MpvPlayerController {
     private subScale: number | null = null;
     private subSizeStep = DEFAULT_SUB_SIZE_STEP;
     private lastStremioSubScale: number | null = null;
+    private subStyle: SubtitleStyle = 'classic'; // only saved here, the page draws add-on subtitles
+    private nightModeEnabled = false;
 
     public isAvailable(): boolean {
         return this.available && this.mpv !== null;
@@ -375,6 +388,7 @@ class MpvPlayerController {
             this.applyFrameInterpolation();
             this.applyAspectRatio();
             this.applySubScale(false);
+            if (this.nightModeEnabled) this.applyNightMode();
             const adapterSummary = res.adapterVendorId
                 ? `, adapter=${res.adapterDescription || 'unknown'} (0x${res.adapterVendorId.toString(16)}:0x${(res.adapterDeviceId ?? 0).toString(16)}), crossAdapterBridge=${Boolean(res.crossAdapterBridge)}`
                 : '';
@@ -520,6 +534,8 @@ class MpvPlayerController {
             if (parsed.subSizeStep !== undefined) {
                 this.subSizeStep = parseSubSizeStep(parsed.subSizeStep);
             }
+            this.subStyle = parseSubStyle(parsed.subStyle);
+            this.nightModeEnabled = parsed.nightMode === true;
         } catch (err) {
             logger.warn(`Failed to read player-settings.json: ${err}`);
         }
@@ -538,6 +554,8 @@ class MpvPlayerController {
                         aspectRatio: this.aspectRatio,
                         subScale: this.subScale,
                         subSizeStep: this.subSizeStep,
+                        subStyle: this.subStyle,
+                        nightMode: this.nightModeEnabled,
                     },
                     null,
                     2
@@ -560,6 +578,8 @@ class MpvPlayerController {
             aspectRatio: this.aspectRatio,
             subScale: this.subScale,
             subSizeStep: this.subSizeStep,
+            subStyle: this.subStyle,
+            nightMode: this.nightModeEnabled,
         };
     }
 
@@ -649,6 +669,14 @@ class MpvPlayerController {
         } catch (err) {
             logger.warn(`Failed to apply sub-scale=${this.subScale}: ${err}`);
         }
+    }
+
+    private applyNightMode(): void {
+        if (!this.mpv || !this.available) return;
+        const rc = this.nightModeEnabled
+            ? this.mpv.command('af', 'add', NIGHT_MODE_FILTER)
+            : this.mpv.command('af', 'remove', '@night');
+        if (rc < 0) logger.warn(`Failed to turn night mode ${this.nightModeEnabled ? 'on' : 'off'} (rc=${rc})`);
     }
 
     public setGlslShaders(paths: string[]): void {
@@ -986,6 +1014,21 @@ class MpvPlayerController {
             return this.subSizeStep;
         });
 
+        ipcMain.handle(ENHANCED_API.MPV.SET_SUB_STYLE, (_event, style: unknown) => {
+            this.subStyle = parseSubStyle(style);
+            this.savePlayerPrefs();
+            return this.subStyle;
+        });
+
+        ipcMain.handle(ENHANCED_API.MPV.SET_NIGHT_MODE, (_event, enabled: unknown) => {
+            if (this.nightModeEnabled !== (enabled === true)) {
+                this.nightModeEnabled = enabled === true;
+                this.savePlayerPrefs();
+                this.applyNightMode();
+            }
+            return this.nightModeEnabled;
+        });
+
         ipcMain.on(ENHANCED_API.MPV.REQUEST_THUMBNAIL, (_event, time: number, maxWidth?: number) => {
             thumbnailController.requestThumbnail(time, maxWidth);
         });
@@ -1238,6 +1281,8 @@ class MpvPlayerController {
 
         if (cmdName === 'loadfile') {
             this.mediaEpoch += 1;
+            this.awaitingPlayback = true;
+            this.heldTimePos = null;
             this.clearPendingSubCommands();
             const loadId = this.videoReadyState.beginTransition(true);
             this.playbackActive = true;
@@ -1340,9 +1385,20 @@ class MpvPlayerController {
         }
     }
 
+    private releaseHeldTimePos(): void {
+        this.awaitingPlayback = false;
+        if (this.heldTimePos === null) return;
+        this.lastTimePosSentAt = Date.now();
+        this.lastTimePosSentVal = this.heldTimePos;
+        this.sendShellEvent('mpv-prop-change', { name: 'time-pos', data: this.heldTimePos });
+        this.heldTimePos = null;
+    }
+
     private handleMpvEvent(event: MPV.MpvEvent): void {
         switch (event.type) {
             case 'start-file':
+                this.awaitingPlayback = true;
+                this.heldTimePos = null;
                 this.videoReadyState.startFile();
                 break;
 
@@ -1353,6 +1409,7 @@ class MpvPlayerController {
 
             case 'playback-restart':
                 this.emitVideoReadyIfPending();
+                this.releaseHeldTimePos();
                 break;
 
             case 'end-file': {
@@ -1389,6 +1446,12 @@ class MpvPlayerController {
                 // mpv clears time-pos as a file ends, before end-file; Stremio would read it as 0 and ignore the end.
                 if (event.name === 'time-pos' && data === null) break;
                 if (event.name === 'time-pos' && typeof data === 'number' && Number.isFinite(data)) {
+                    // Stremio keeps counting from the last time it got, so add-on subtitles would
+                    // already run on the black loading screen. wait until it really plays
+                    if (this.awaitingPlayback) {
+                        this.heldTimePos = data;
+                        break;
+                    }
                     const now = Date.now();
                     const isJump = this.lastTimePosSentVal < 0 || Math.abs(data - this.lastTimePosSentVal) > 1.0;
                     if (!isJump && now - this.lastTimePosSentAt < TIME_POS_THROTTLE_MS) {
