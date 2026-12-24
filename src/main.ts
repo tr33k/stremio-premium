@@ -30,7 +30,6 @@ import { downloadController } from "./controllers/downloadController";
 import { trayController, resolveAppIconPath } from "./controllers/trayController";
 import { gamepadController } from "./controllers/gamepadController";
 import { subtitleProxyController } from "./controllers/subtitleProxyController";
-import { transitionsController } from "./controllers/transitionsController";
 
 // If whatever launched us (terminal etc.) is gone, writing logs throws EPIPE.
 // don't crash over that.
@@ -353,7 +352,6 @@ app.on("ready", async () => {
     gpuController.initIPC(userDataPath);
     externalPlayerController.initIPC();
     downloadController.initIPC();
-    transitionsController.initIPC();
     gamepadController.initIPC(() => mainWindow);
 
     // macOS: protocol URLs are sent via 'open-url'

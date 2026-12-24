@@ -103,7 +103,6 @@ export const PLAYER_PATH_STORAGE_KEY: Record<string, string> = {
 
 // IPC Channel names for main <-> renderer communication
 export const IPC_CHANNELS = {
-    FIND_TRANSITIONS: 'find-transitions',
     MINIMIZE_WINDOW: 'minimize-window',
     MAXIMIZE_WINDOW: 'maximize-window',
     WINDOW_MAXIMIZED: 'window-maximized',

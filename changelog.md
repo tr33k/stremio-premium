@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Fixed the video and subtitles loading again, up to three times, when you started watching within a few seconds of opening the app.
+- Skip intro is much lighter: it no longer runs ffmpeg to check the video while you watch.
+- Online intro times that are a few seconds off now line up with your file's chapters, even unnamed ones.
 
 ## 1.0.1
 

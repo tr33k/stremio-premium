@@ -84,7 +84,7 @@ class StreamingServer {
     private static readonly foundBinaries = new Set<string>(); // already logged
 
     // prefer a system ffmpeg, fall back to the one we downloaded
-    public static getFFmpegPath(): string {
+    private static getFFmpegPath(): string {
         const systemFFmpeg = this.getSystemBinaryPath("ffmpeg");
         if (systemFFmpeg) {
             return systemFFmpeg;

@@ -9,14 +9,12 @@
 // do currentTime/duration.
 import Helpers from "../../../utils/Helpers";
 import { getLogger } from "../../../utils/logger";
-import { IPC_CHANNELS, STORAGE_KEYS } from "../../../constants";
+import { STORAGE_KEYS } from "../../../constants";
 import { readFlag, writeFlag } from "../../../utils/flags";
 import { createFeatureLoop } from "./featureLoop";
 import { getSeekSlider, getVideo, isPlayerRoute, routeIds } from "./playerPage";
 import { getChapters } from "./chapterMarkers";
-import { ipcRenderer } from "electron";
-import { readStreamInfo } from "./info/streamData";
-import type { Transitions } from "../../../controllers/transitionsController";
+import { alignToChapters } from "./skipChapters";
 
 const logger = getLogger("SkipSegments");
 
@@ -35,15 +33,6 @@ const STYLE_ID = "enhanced-skip-segment-styles";
 const MIN_REMAINING_S = 1.5;
 // online timestamps get pulled onto a chapter boundary this close to them
 const SNAP_S = 5;
-// online times get checked against the real file this long before the segment
-const REFINE_AHEAD_S = 90;
-// how far from the online time a cut to black can be and still count
-const REFINE_WINDOW_S = 15;
-// while the start is still being checked, auto-skip waits this long past the online
-// start, so it doesn't cut into the scene before. The button shows right away
-const START_HOLD_S = 8;
-// a skip that lands before a later-refined end gets finished for this long
-const SKIP_FOLLOWUP_MS = 30_000;
 // the player can still report the old position for a moment while it seeks
 const SEEK_SETTLE_MS = 3000;
 const REQUEST_TIMEOUT_MS = 8000;
@@ -59,9 +48,8 @@ interface Segment {
     kind: SegmentKind;
     start: number; // seconds
     end: number | null; // seconds; null = until the end of the video
-    id?: string; // "intro#0", stable when the times get refined
+    id?: string; // "intro#0"
     snap?: boolean; // AniSkip times, ok to pull onto a nearby chapter boundary
-    exact?: boolean; // from (or snapped onto) the file's chapters, nothing to refine
 }
 
 type AnimeIdType = "kitsu" | "mal" | "anilist" | "anidb";
@@ -106,14 +94,7 @@ let segmentsSig = "";
 const handled = new Set<string>();
 // ids closed with the x, user wants to watch these
 const dismissed = new Set<string>();
-// times found by scanning the file around each online boundary, by segment id
-const refinedTimes = new Map<string, { start?: number; end?: number }>();
-const refineAsked = new Set<string>();
-let refineVersion = 0;
-let mediaUrl: Promise<string> | null = null;
-// boundaries whose scan is still running ("intro#0:start")
-const refinePending = new Set<string>();
-// last skip, so it can be finished if the end moves later right after
+// last skip, to keep the button away while the player is still seeking
 let lastSkip: { id: string; target: number; at: number } | null = null;
 let lastTime = 0;
 // segment the button is showing
@@ -320,7 +301,7 @@ function fromChapters(durationS: number): Segment[] {
         const end = next ?? (durationS > 0 ? durationS : null);
         if (end != null && end - chapter.time < 5) return;
         if ((kind === "intro" || kind === "recap") && (next == null || next - chapter.time > MAX_CHAPTER_INTRO_S)) return;
-        result.push({ kind, start: chapter.time, end: next ?? null, exact: true });
+        result.push({ kind, start: chapter.time, end: next ?? null });
     });
     return result;
 }
@@ -338,32 +319,30 @@ function nearest(t: number, bounds: number[]): number {
 // Chapters are exact for the file that's actually playing, online times are for
 // whatever copy someone else timed. So whatever the chapters name is used as is, and
 // TheIntroDB / AniSkip only fill in the kinds the chapters don't mention. AniSkip
-// times also get pulled onto a chapter boundary a few seconds away (anime chapters
-// sit right on the OP/ED). TheIntroDB times are left alone: series chapters are
-// usually scene breaks and snapping to those just moves things to the wrong spot.
+// times snap each end to a chapter a few seconds away (anime chapters sit right on the
+// OP/ED). TheIntroDB times move as a whole, see alignToChapters.
 function combine(fromWeb: Segment[], fromFile: Segment[], duration: number): Segment[] {
-    const bounds = [0, ...getChapters().map(c => c.time)];
+    const marks = getChapters().map(c => c.time);
+    const bounds = [0, ...marks];
     if (duration > 0) bounds.push(duration);
     const fileKinds = new Set(fromFile.map(s => s.kind));
     const refined = fromWeb.filter(s => !fileKinds.has(s.kind)).map(s => {
-        if (!s.snap || bounds.length < 3) return s;
+        if (!marks.length) return s;
+        if (!s.snap) return { ...s, ...alignToChapters(s.start, s.end, marks) };
+        if (bounds.length < 3) return s;
         const start = nearest(s.start, bounds);
         let end = s.end == null ? null : nearest(s.end, bounds);
         if (end != null && duration > 0 && end >= duration) end = null; // runs to the end
         const len = (end ?? duration) - start;
         if (len < 10 && duration > 0) return s;
-        const exact = start !== s.start && (s.end == null || end !== s.end);
-        return { ...s, start, end, exact };
+        return { ...s, start, end };
     });
     const all = [...fromFile, ...refined].sort((a, b) => a.start - b.start);
     const count: Partial<Record<SegmentKind, number>> = {};
     return all.map(s => {
         const n = count[s.kind] ?? 0;
         count[s.kind] = n + 1;
-        const id = `${s.kind}#${n}`;
-        const moved = { ...s, ...(s.exact ? {} : refinedTimes.get(id)), id };
-        // both ends get checked separately, don't let them cross
-        return moved.end != null && moved.end - moved.start < 5 ? { ...s, id } : moved;
+        return { ...s, id: `${s.kind}#${n}` };
     });
 }
 
@@ -380,7 +359,7 @@ function chaptersKnown(duration: number): boolean {
 function refreshSegments(duration: number): void {
     const known = chaptersKnown(duration);
     const chapters = getChapters();
-    const sig = `${refineVersion}|${lookupDone}|${online.length}|${Math.round(duration)}|${chapters.map(c => c.time.toFixed(2) + c.title).join(",")}`;
+    const sig = `${lookupDone}|${online.length}|${Math.round(duration)}|${chapters.map(c => c.time.toFixed(2) + c.title).join(",")}`;
     if (sig === segmentsSig) return;
     segmentsSig = sig;
     const fromFile = fromChapters(duration);
@@ -393,71 +372,6 @@ function refreshSegments(duration: number): void {
     if (segments.length) {
         logger.info(`${segments.length} skip segment(s) in use: ` +
             segments.map(x => `${x.kind} ${x.start.toFixed(1)}-${x.end?.toFixed(1) ?? "end"}`).join(", "));
-    }
-}
-
-// Pick the end of the cut to black closest to the online time (that's where the intro
-// starts / the episode picks back up). A black gap that's also silent counts as closer.
-// No black at all: fall back to a silent gap, but only if it's really close.
-function pickCut(t: number, found: Transitions): number | null {
-    let best: number | null = null;
-    let bestScore = Infinity;
-    for (const gap of found.black) {
-        const dist = Math.abs(gap.end - t);
-        if (dist > REFINE_WINDOW_S) continue;
-        const quiet = found.silence.some(q => q.start <= gap.end + 0.5 && q.end >= gap.start - 0.5);
-        const score = dist - (quiet ? 3 : 0);
-        if (score < bestScore) { best = gap.end; bestScore = score; }
-    }
-    if (best !== null) return best;
-    for (const gap of found.silence) {
-        const dist = Math.abs(gap.end - t);
-        if (dist <= 3 && dist < bestScore) { best = gap.end; bestScore = dist; }
-    }
-    return best;
-}
-
-async function refineBoundary(segment: Segment, which: "start" | "end", key: string): Promise<void> {
-    const t = which === "start" ? segment.start : segment.end;
-    if (t == null || !segment.id) return;
-    const tag = `${segment.id}:${which}`;
-    refinePending.add(tag);
-    try {
-        await scanBoundary(segment, which, t, key);
-    } finally {
-        if (currentKey === key) refinePending.delete(tag);
-    }
-}
-
-async function scanBoundary(segment: Segment, which: "start" | "end", t: number, key: string): Promise<void> {
-    if (!segment.id) return;
-    if (!mediaUrl) mediaUrl = readStreamInfo().then(info => info?.mediaUrl ?? "").catch(() => "");
-    const url = await mediaUrl;
-    if (!url || currentKey !== key) return;
-    const from = Math.max(0, t - REFINE_WINDOW_S);
-    const found: Transitions | null = await ipcRenderer.invoke(IPC_CHANNELS.FIND_TRANSITIONS, url, from, t - from + REFINE_WINDOW_S).catch(() => null);
-    if (!found || currentKey !== key) return;
-    const cut = pickCut(t, found);
-    if (cut == null || Math.abs(cut - t) < 0.3) return;
-    const prev = refinedTimes.get(segment.id) ?? {};
-    refinedTimes.set(segment.id, { ...prev, [which]: cut });
-    refineVersion++;
-    logger.info(`${segment.kind} ${which} moved ${t.toFixed(1)}s -> ${cut.toFixed(1)}s to match the file`);
-}
-
-function refineUpcoming(time: number, duration: number): void {
-    for (const segment of segments) {
-        if (segment.exact || !segment.id) continue;
-        const end = segment.end ?? (duration > 0 ? duration : Infinity);
-        if (time < segment.start - REFINE_AHEAD_S || time >= end) continue;
-        const ask = (which: "start" | "end") => {
-            const tag = `${segment.id}:${which}`;
-            if (refineAsked.has(tag)) return;
-            refineAsked.add(tag);
-            void refineBoundary(segment, which, currentKey);
-        };
-        if (segment.start > 2) ask("start");
-        if (segment.end != null && !(duration > 0 && segment.end > duration - 2)) ask("end");
     }
 }
 
@@ -696,34 +610,13 @@ function skip(segment: Segment): void {
     hideButton();
 }
 
-// Skipped before the end scan was done and the end has since moved later: we're now
-// sitting in the last bit of the intro, so finish the jump instead of showing the
-// button again. Only right after a skip, a deliberate seek back in is left alone.
-function finishSkip(segment: Segment, time: number): boolean {
-    if (!lastSkip || lastSkip.id !== segment.id || segment.end == null) return false;
-    if (Date.now() - lastSkip.at > SKIP_FOLLOWUP_MS) {
-        lastSkip = null;
-        return false;
-    }
-    if (segment.end <= lastSkip.target + 0.3 || time < lastSkip.target - 1) return false;
-    logger.info(`${segment.kind} end moved to ${segment.end.toFixed(1)}s after the skip, finishing it`);
-    lastSkip = { ...lastSkip, target: segment.end };
-    seekTo(segment.end);
-    hideButton();
-    return true;
-}
-
 // forget everything about the current video
 function resetVideo(key = ""): void {
     currentKey = key;
     segments = [];
     online = [];
     segmentsSig = "";
-    refinedTimes.clear();
-    refinePending.clear();
-    refineAsked.clear();
     lastSkip = null;
-    mediaUrl = null;
     lookupDone = false;
     lookupDoneAt = Date.now();
     openDuration = 0;
@@ -767,15 +660,6 @@ async function loadVideo(key: string): Promise<void> {
     lookupDoneAt = Date.now();
 }
 
-// The start can get moved later while the button is already up (seeked right into the
-// intro, so the file check only just ran). Keep the button instead of blinking it.
-function stillShown(time: number): Segment | null {
-    const from = shown;
-    const now = from?.id ? segments.find(s => s.id === from.id) : null;
-    if (!from || !now || dismissed.has(now.id ?? "") || time < from.start || time >= now.start) return null;
-    return { ...now, start: from.start };
-}
-
 function tick(): void {
     if (!isPlayerRoute()) {
         if (currentKey) resetVideo();
@@ -808,25 +692,18 @@ function tick(): void {
     }
     lastTime = time;
 
-    refineUpcoming(time, duration);
     renderMarkers(duration);
 
-    const segment = activeSegment(time) ?? stillShown(time);
+    const segment = activeSegment(time);
     if (!segment) {
         hideButton();
         return;
     }
-    if (finishSkip(segment, time)) return;
     if (lastSkip?.id === segment.id && Date.now() - lastSkip!.at < SEEK_SETTLE_MS && time < lastSkip!.target - 1) {
         hideButton();
         return;
     }
     if (isAutoSkipEnabled() && AUTO_SKIP_KINDS.has(segment.kind) && !handled.has(segment.id ?? "")) {
-        // skipping on its own needs the exact start, the button doesn't
-        if (segment.id && refinePending.has(`${segment.id}:start`) && time < segment.start + START_HOLD_S) {
-            hideButton();
-            return;
-        }
         logger.info(`Auto-skipping ${segment.kind} (${segment.start.toFixed(1)}s -> ${segment.end?.toFixed(1) ?? "end"}s)`);
         Helpers.createToast("enhanced-auto-skip", "Skipped", `${SEGMENT_NAMES[segment.kind]} skipped automatically`, "info", 2000);
         skip(segment);

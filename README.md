@@ -24,7 +24,7 @@ Everything Stremio already does works as usual.
 
 ### New in this fork
 
-**Skip intro, recap and credits.** Timings come from the file's own chapters, [TheIntroDB](https://theintrodb.org) and, for anime, [AniSkip](https://aniskip.com), then get lined up with the cuts in your copy of the episode. Skip with one click or automatically, or close the prompt with × to keep watching. The button fills up as the intro plays.
+**Skip intro, recap and credits.** Timings come from the file's own chapters, [TheIntroDB](https://theintrodb.org) and, for anime, [AniSkip](https://aniskip.com), then get lined up with the chapters in your copy of the episode. Skip with one click or automatically, or close the prompt with × to keep watching. The button fills up as the intro plays.
 
 **Media info from the video itself.** Resolution, codec, bit depth, frame rate, HDR10 / HDR10+ / Dolby Vision and audio, including Atmos, DTS-HD MA and DTS:X, come from what mpv is decoding. A wrong release name doesn't show wrong info.
 
