@@ -155,7 +155,9 @@ function attachBadge(
 
     badge.classList.toggle("round", visual.round);
     badge.classList.toggle("inline", inline);
-    badge.textContent = visual.text;
+    // setting the same text again still counts as a page change, and the observer below
+    // would call us back forever
+    if (badge.textContent !== visual.text) badge.textContent = visual.text;
     badge.style.background = visual.bg;
     badge.style.color = visual.fg;
     badge.style.border = `1.5px solid ${visual.border}`;

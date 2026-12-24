@@ -12,6 +12,10 @@
 - Skip data: slow or failed lookups time out and get retried, and no longer block the next episode.
 - Skip button: stays out of the way of open menus, doesn't flash back after a skip, and gives the keyboard back to the player.
 - Skipping can no longer jump to the end of the video because of incomplete skip data, or past a long first chapter called "Opening".
+- Much smaller install: the video library was packed twice, and screenshots and debug files were included.
+- Faster start: libraries only load when they're needed, and the window no longer waits for the streaming server check.
+- Finding ffmpeg no longer freezes the app for a moment at startup and during skip scans.
+- Controller support does nothing in the background while no controller is connected.
 - Linux .deb: installs the ALSA sound library it needs.
 
 ## 1.0.0

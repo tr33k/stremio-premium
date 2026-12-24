@@ -1,14 +1,12 @@
-import { fork, execSync, execFileSync } from "child_process";
-import * as unzipper from "unzipper";
-import { createWriteStream, existsSync, mkdirSync, chmodSync, unlinkSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
-import { join } from "path";
+import { fork, execSync } from "child_process";
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, chmodSync, unlinkSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
+import { delimiter, isAbsolute, join } from "path";
 import { getLogger } from "./logger";
 import Properties from "../core/Properties";
 import https from "https";
 import { homedir } from "os";
 import { shell } from "electron";
 import { FFMPEG_URLS, MACOS_FFPROBE_URLS, SERVER_JS_URL } from "../constants";
-import { systemTool } from "./systemTool";
 
 // percent is null when we don't know the size
 export interface SetupProgress {
@@ -61,21 +59,29 @@ class StreamingServer {
         shell.openPath(this.streamingServerDir);
     }
 
+    // Looks through PATH ourselves. where.exe takes ~170ms and blocks the main process,
+    // which also passes the video frames along, and every skip scan asks for this.
     private static getSystemBinaryPath(binary: string): string | null {
-        try {
-            // where.exe / which, by absolute path, no shell
-            const finder = process.platform === "win32" ? systemTool("where") : systemTool("which");
-            const result = execFileSync(finder, [binary], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-            const path = result.split(/\r?\n/)[0].trim();
-            if (path && existsSync(path)) {
-                this.logger.info(`Found system ${binary} at: ${path}`);
-                return path;
+        const file = process.platform === "win32" ? `${binary}.exe` : binary;
+        for (const entry of (process.env.PATH ?? "").split(delimiter)) {
+            const dir = entry.trim().replace(/^"(.*)"$/, "$1");
+            if (!isAbsolute(dir)) continue;
+            const path = join(dir, file);
+            try {
+                if (!statSync(path).isFile()) continue;
+                accessSync(path, constants.X_OK);
+            } catch {
+                continue; // not in this one
             }
-        } catch {
-            // not found
+            if (!this.foundBinaries.has(path)) {
+                this.foundBinaries.add(path);
+                this.logger.info(`Found system ${binary} at: ${path}`);
+            }
+            return path;
         }
         return null;
     }
+    private static readonly foundBinaries = new Set<string>(); // already logged
 
     // prefer a system ffmpeg, fall back to the one we downloaded
     public static getFFmpegPath(): string {
@@ -208,7 +214,7 @@ class StreamingServer {
                 const fs = require('fs');
                 await new Promise<void>((resolve, reject) => {
                     fs.createReadStream(archivePath)
-                        .pipe(unzipper.Extract({ path: this.streamingServerDir }))
+                        .pipe((require("unzipper") as typeof import("unzipper")).Extract({ path: this.streamingServerDir }))
                         .on('close', resolve)
                         .on('error', reject);
                 });
