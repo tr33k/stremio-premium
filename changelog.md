@@ -7,6 +7,8 @@
 - Age rating, peers/clock and skip button restyled to match Stremio's own player controls. The skip button fills up as the intro plays.
 - Media info comes from what mpv is decoding, including Atmos, DTS-HD MA, DTS:X, HDR10+ and Dolby Vision, so a wrong release name no longer shows wrong info. Adds bit depth and frame rate.
 - Add-on subtitles (OpenSubtitles etc.) now show in the media row too.
+- Top bar: the title and age notice no longer run into the peers and clock.
+- Top bar: shows how much of the file is downloaded, next to the peers and speed.
 - Skip button shows up about 7 seconds sooner on files without chapters.
 - Skip button shows up right away after seeking into an intro.
 - Skip data: slow or failed lookups time out and get retried, and no longer block the next episode.

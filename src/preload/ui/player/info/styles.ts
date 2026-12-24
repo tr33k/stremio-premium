@@ -1,4 +1,6 @@
 // status bar (top right) + pause card (bottom left)
+import { PLAYER_NAV, STATUS_RESERVE_VAR, STATUS_WIDTH_VAR } from "../playerPage";
+
 export const ROOT_ID = "enhanced-player-info";
 
 export const OVERLAY_CSS = `
@@ -52,7 +54,18 @@ export const OVERLAY_CSS = `
         #${ROOT_ID} .epi-clock { display: flex; align-items: center; gap: 0.6rem; }
         #${ROOT_ID} .epi-sky { display: flex; }
         #${ROOT_ID} .epi-sky svg { width: 1.35rem; height: 1.35rem; fill: none; }
-        #${ROOT_ID} .epi-ends { opacity: 0.6; }
+        #${ROOT_ID} .epi-ends, #${ROOT_ID} .epi-done { opacity: 0.6; }
+        html { ${STATUS_RESERVE_VAR}: max(var(${STATUS_WIDTH_VAR}, 0px), 39rem); }
+        /* small window: leave room for the title */
+        @media (max-width: 1000px) {
+            html { ${STATUS_RESERVE_VAR}: max(var(${STATUS_WIDTH_VAR}, 0px), 22rem); }
+            #${ROOT_ID} .epi-ends, #${ROOT_ID} .epi-done { display: none; }
+        }
+        /* Stremio's title cuts itself off with "..." once it runs out of room */
+        ${PLAYER_NAV} [class*="player-title-container"] {
+            box-sizing: border-box;
+            padding-right: calc(var(${STATUS_WIDTH_VAR}, 0px) + 1.5rem);
+        }
 
         #${ROOT_ID} .epi-shade {
             position: absolute;

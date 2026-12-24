@@ -2,6 +2,12 @@
 
 export const PLAYER_CONTAINER = '[class*="player-container"]';
 // <player-nav> [back player-button] [player-title-container] [player-button]
+// how wide our status text (peers, clock) in the top row is, so the title and the age
+// notice can stop before it. set by playerInfoOverlay, missing when that's off
+export const STATUS_WIDTH_VAR = "--enhanced-status-width";
+// same, but never less than the full status text takes. for things that shouldn't re-wrap
+// while the peers and speed are still coming in
+export const STATUS_RESERVE_VAR = "--enhanced-status-reserve";
 export const PLAYER_NAV = `${PLAYER_CONTAINER} [class*="player-nav"]`;
 
 export function isPlayerRoute(): boolean {

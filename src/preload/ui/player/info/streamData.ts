@@ -23,11 +23,12 @@ export interface NetInfo {
     peers: number | null;
     speed: number | null; // bytes/s
     size: number | null; // bytes
+    progress: number | null; // 0-1, how much of this file is downloaded
     cached: boolean; // fully downloaded
     fileName: string; // torrent file name as the server reports it
 }
 
-export const EMPTY_NET: NetInfo = Object.freeze({ peers: null, speed: null, size: null, cached: false, fileName: "" });
+export const EMPTY_NET: NetInfo = Object.freeze({ peers: null, speed: null, size: null, progress: null, cached: false, fileName: "" });
 
 interface CoreStream {
     infoHash?: string;
@@ -90,11 +91,14 @@ export async function readStreamInfo(): Promise<StreamInfo | null> {
 }
 
 function netFromStats(stats: Record<string, any>, fileIdx: number, previous: NetInfo): NetInfo {
+    // stats.downloaded counts the whole torrent (all episodes of a pack), this is just our file
+    const progress = Number(stats.streamProgress);
     return {
         peers: Number.isFinite(stats.peers) ? stats.peers : null,
         speed: Number.isFinite(stats.downloadSpeed) ? stats.downloadSpeed : null,
         size: Number.isFinite(stats.streamLen) && stats.streamLen > 0 ? stats.streamLen : previous.size,
-        cached: Number(stats.streamProgress) >= 0.999,
+        progress: Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : null,
+        cached: progress >= 0.999,
         fileName: typeof stats.streamName === "string" ? stats.streamName
             : typeof stats.files?.[fileIdx]?.name === "string" ? stats.files[fileIdx].name : previous.fileName,
     };

@@ -9,7 +9,7 @@ import { STORAGE_KEYS } from "../../../constants";
 import { getLogger } from "../../../utils/logger";
 import { readFlag, writeFlag } from "../../../utils/flags";
 import { createFeatureLoop } from "./featureLoop";
-import { PLAYER_CONTAINER, PLAYER_NAV, getVideo, isPlayerRoute, routeIds, titleIdFromRoute } from "./playerPage";
+import { PLAYER_CONTAINER, PLAYER_NAV, STATUS_RESERVE_VAR, getVideo, isPlayerRoute, routeIds, titleIdFromRoute } from "./playerPage";
 
 const logger = getLogger("MaturityNotice");
 
@@ -286,14 +286,16 @@ function injectStyles(): void {
         #${ROOT_ID} {
             position: fixed;
             /* sits where the title is, right of the back button (positioned in show()) */
-            top: 1.55rem;
-            left: 2rem;
+            top: 3rem;
+            left: var(--emn-left, 2rem);
+            transform: translateY(-50%);
             z-index: 6;
             isolation: isolate;
             display: flex;
             align-items: center;
             gap: 1rem;
-            max-width: calc(100vw - 8rem);
+            /* the status text ends 6rem from the right */
+            max-width: calc(100vw - var(--emn-left, 2rem) - var(${STATUS_RESERVE_VAR}, 0px) - 7.5rem);
             color: var(--player-foreground-color, rgba(255, 255, 255, 0.9));
             text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
             pointer-events: none;
@@ -322,9 +324,13 @@ function injectStyles(): void {
         #${ROOT_ID} .emn-why {
             font-size: 1rem;
             font-weight: 500;
-            white-space: nowrap;
+            line-height: 1.3;
+            /* a second line when it doesn't fit next to the status text */
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
             overflow: hidden;
-            text-overflow: ellipsis;
+            text-wrap: balance;
         }
     `;
     document.head.appendChild(style);
@@ -368,8 +374,8 @@ function placeOverTitle(root: HTMLElement): void {
     const anchor = back && back.width > 0 ? back : title;
     if (!anchor || anchor.width === 0) return; // keep the CSS default
     const left = title && title.width > 0 ? title.left : anchor.right + 12;
-    root.style.left = `${Math.round(left)}px`;
-    root.style.top = `${Math.round(anchor.top + anchor.height / 2 - root.offsetHeight / 2)}px`;
+    root.style.setProperty("--emn-left", `${Math.round(left)}px`);
+    root.style.top = `${Math.round(anchor.top + anchor.height / 2)}px`;
 }
 
 function hide(): void {

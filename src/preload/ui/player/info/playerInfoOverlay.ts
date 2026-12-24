@@ -1,4 +1,4 @@
-// Player info: a status bar in the top row ("27 peers · 3.40 MB/s | 21:04 · Ends 23:10")
+// Player info: a status bar in the top row ("27 peers · 3.40 MB/s · 270 MB of 1.6 GB | 21:04 · Ends 23:10")
 // plus the media row (mediaRow.ts) while the controls are up, and the same card with
 // PAUSED + the logo when paused.
 // Data comes from streamData.ts, containerProbe.ts and labels.ts.
@@ -9,10 +9,10 @@ import { isEmbeddedMpvEnabled } from "../../mpvShellBridge";
 import { requestPlaybackStats } from "../statsOverlay";
 import { pluginPlayerAPI } from "../../../api/pluginPlayerApi";
 import { createFeatureLoop } from "../featureLoop";
-import { controlsShown, getPlayerContainer, getVideo, isPlayerRoute } from "../playerPage";
+import { STATUS_WIDTH_VAR, controlsShown, getPlayerContainer, getVideo, isPlayerRoute } from "../playerPage";
 import { ContainerInfo, probeContainer } from "./containerProbe";
 import { EMPTY_NET, NetInfo, StreamInfo, readNetInfo, readStreamInfo } from "./streamData";
-import { ProbeState, formatClock, languageName, mediaInfo } from "./labels";
+import { ProbeState, formatBytes, formatClock, languageName, mediaInfo } from "./labels";
 import { createAddonSubtitleReader } from "./addonSubtitle";
 import { TrackLabels, escapeHtml, mediaRowHtml } from "./mediaRow";
 import { MOON_ICON, OVERLAY_CSS, ROOT_ID, SUN_ICON } from "./styles";
@@ -145,6 +145,14 @@ function selectedTrack(type: "audio" | "sub"): Record<string, any> | null {
 }
 
 
+// tell the title and the age notice how much room is left. in steps of 8px, so they
+// don't shift with every digit
+const statusObserver = new ResizeObserver(([entry]) => {
+    const width = `${Math.ceil(entry.contentRect.width / 8) * 8}px`;
+    const style = document.documentElement.style;
+    if (style.getPropertyValue(STATUS_WIDTH_VAR) !== width) style.setProperty(STATUS_WIDTH_VAR, width);
+});
+
 function getRoot(): HTMLElement {
     let root = document.getElementById(ROOT_ID);
     if (root) return root;
@@ -165,6 +173,7 @@ function getRoot(): HTMLElement {
         </div>
         <div class="epi-card epi-fade"></div>`;
     document.body.appendChild(root);
+    statusObserver.observe(root.querySelector(".epi-status")!);
     return root;
 }
 
@@ -173,11 +182,14 @@ function setText(el: Element, text: string): void {
 }
 
 function renderTop(root: HTMLElement, video: HTMLVideoElement | null): void {
-    // peers · speed, same as Stremio's stats panel
+    // peers · speed · downloaded, same numbers as Stremio's stats panel
     const parts: string[] = [];
     if (net.peers !== null) parts.push(`<span class="epi-peers">${net.peers} peer${net.peers === 1 ? "" : "s"}</span>`);
     if (net.cached) parts.push("<span>Cached</span>");
     else if (net.speed !== null) parts.push(`<span>${(net.speed / 1e6).toFixed(2)} MB/s</span>`);
+    if (!net.cached && net.progress !== null && net.size) {
+        parts.push(`<span class="epi-done">${formatBytes(net.progress * net.size)} of ${formatBytes(net.size)}</span>`);
+    }
     const netEl = root.querySelector<HTMLElement>(".epi-net")!;
     const html = parts.join("");
     if (netEl.dataset.value !== html) {
@@ -201,9 +213,11 @@ function renderTop(root: HTMLElement, video: HTMLVideoElement | null): void {
     const time = Number(video?.currentTime || 0);
     const rate = Number(video?.playbackRate || mpvStats?.speed || 1) || 1;
     const ends = root.querySelector<HTMLElement>(".epi-ends")!;
-    setText(ends, Number.isFinite(duration) && duration > 0 && duration >= time
-        ? `Ends ${formatClock(new Date(now.getTime() + ((duration - time) / rate) * 1000))}`
-        : "");
+    // the duration can go missing for a moment, keep the old text then: without it the
+    // whole line shifts. a new video starts with an empty one anyway
+    if (Number.isFinite(duration) && duration > 0 && duration >= time) {
+        setText(ends, `Ends ${formatClock(new Date(now.getTime() + ((duration - time) / rate) * 1000))}`);
+    }
 }
 
 function trackLabels(audio: Record<string, any> | null, sub: Record<string, any> | null): TrackLabels {
@@ -310,6 +324,8 @@ function reset(): void {
     controlsObserver = null;
     watchedContainer = null;
     lastNetPoll = lastMetaPoll = 0;
+    statusObserver.disconnect();
+    document.documentElement.style.removeProperty(STATUS_WIDTH_VAR);
     document.getElementById(ROOT_ID)?.remove();
 }
 
