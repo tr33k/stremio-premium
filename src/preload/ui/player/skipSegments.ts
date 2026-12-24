@@ -477,7 +477,17 @@ function injectStyles(): void {
             opacity: 1;
             pointer-events: auto;
         }
+        /* runs across the button while the segment plays, in its seek bar colour */
+        #${WRAP_ID} .enhanced-skip-run {
+            position: absolute;
+            inset: 0;
+            background: var(--skip-color);
+            opacity: 0.22;
+            transform: translateX(-100%);
+            pointer-events: none;
+        }
         #${BUTTON_ID}, #${CLOSE_ID} {
+            position: relative;
             display: flex;
             align-items: center;
             height: 3.5rem;
@@ -540,12 +550,14 @@ function getButton(): HTMLButtonElement {
     });
     close.addEventListener("keydown", (e) => e.stopPropagation());
 
-    wrap.append(button, close);
+    const run = document.createElement("span");
+    run.className = "enhanced-skip-run";
+    wrap.append(run, button, close);
     document.body.appendChild(wrap);
     return button;
 }
 
-function showButton(segment: Segment): void {
+function showButton(segment: Segment, time: number, duration: number): void {
     const button = getButton();
     const label = LABELS[segment.kind];
     if (button.dataset.label !== label) {
@@ -553,6 +565,18 @@ function showButton(segment: Segment): void {
         button.textContent = label;
     }
     const wrap = document.getElementById(WRAP_ID);
+    const run = wrap?.querySelector<HTMLElement>(".enhanced-skip-run");
+    if (wrap && run) {
+        const end = segment.end ?? duration;
+        const done = end > segment.start ? Math.min(1, Math.max(0, (time - segment.start) / (end - segment.start))) : 0;
+        // half percent steps are under a pixel, no need to touch the page more often
+        const step = `${segment.kind}:${Math.round(done * 200)}`;
+        if (run.dataset.step !== step) {
+            run.dataset.step = step;
+            run.style.transform = `translateX(${Math.round(done * 200) / 2 - 100}%)`;
+            wrap.style.setProperty("--skip-color", MARKER_COLORS[segment.kind]);
+        }
+    }
     if (wrap && !wrap.classList.contains("visible")) wrap.classList.add("visible");
 }
 
@@ -759,7 +783,7 @@ function tick(): void {
         hideButton();
         return;
     }
-    showButton(segment);
+    showButton(segment, time, duration);
 }
 
 const loop = createFeatureLoop({
