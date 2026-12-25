@@ -1,34 +1,43 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
-- New: Clear Cache in Settings > Player shows how much space watched streams take up and deletes them.
-- Videos start faster. The sound device and the end of the file are made ready while the video is still loading.
-- Fixed some torrents starting without the add-on's trackers, which left them with fewer peers.
-- Fixed the video and subtitles loading again, up to three times, when you started watching within a few seconds of opening the app.
-- Add-on subtitles now look like embedded ones and follow your subtitle settings in Stremio. That's the new Default style. Classic, Yellow and Boxed are still there.
-- Fixed words in italics being tiny in add-on subtitles.
-- Fixed the window growing a little on every start.
-- Fixed videos not streaming when the check for a new streaming server got stuck.
-- Fixed a black picture when a new video started right as the last one stopped.
-- Fixed the skip button and seek bar marks missing when you got back to the player with the back button.
-- Fixed downloads failing for files with a "%" in their name.
-- Skip intro is a lot more accurate. It now asks IntroDB and SkipDB as well as TheIntroDB, goes with what most of them agree on and lines that up with your file's chapters, even unnamed ones.
+More accurate skip buttons, videos that start faster, and a way to clear the cache.
+
+**New**
+
+- **Clear Cache** in Settings > Player shows how much space watched streams take up and deletes them.
+- **Default subtitle style** for add-on subtitles. They now look like embedded ones and follow your subtitle settings in Stremio. Classic, Yellow and Boxed are still there.
+
+**Skip buttons**
+
+- Intro times are a lot more accurate. The app now asks IntroDB and SkipDB as well as TheIntroDB, goes with what most of them agree on and lines that up with your file's chapters.
 - It tells extended and normal cuts of the same episode apart.
-- No skip button when the databases contradict each other and the chapters don't settle it, instead of one in the middle of a scene.
-- No more skip buttons for studio logos, for opening scenes that a database took for a recap, or for a recap in the very first episode of a show.
-- Fixed the wrong intro time when a slow stream told its length late.
-- Skip buttons come back by themselves after the connection was gone, without opening the episode again.
-- Skip recap moves along when your copy starts a bit earlier or later.
+- No button when the databases contradict each other and the chapters don't settle it, instead of one in the middle of a scene.
+- No more buttons for studio logos, for opening scenes that a database took for a recap, or for a recap in the very first episode of a show.
 - Skip credits stops at a scene in the middle of the credits when there is one.
-- Skip intro is much lighter: it no longer runs ffmpeg to check the video while you watch.
-- Linux: the built-in player now works without installing extra libraries, and the AppImage no longer needs libfuse2.
-- Windows ARM64: FFmpeg is no longer downloaded again on every start.
-- stremio:// links open the app on macOS, keep working after you close the portable version, and are cleaned up when you uninstall.
-- Updating keeps "Launch when Windows starts" on.
-- Fixed the update download getting stuck when your Downloads folder was moved or has another name.
-- Fixed the window forgetting it was maximized when you closed it while minimized.
+- Much lighter: it no longer runs ffmpeg to check the video while you watch.
+- Fixed wrong intro times on slow streams, buttons missing after going back to the player, and buttons not returning after the connection was gone.
+
+**Better**
+
+- Videos start faster. The sound device and the end of the file are made ready while the video is still loading.
+- Linux: the built-in player works without installing extra libraries, and the AppImage no longer needs libfuse2.
 - The streaming server's log no longer grows forever.
+
+**Fixed**
+
+- The video and subtitles loaded again, up to three times, when you started watching within a few seconds of opening the app.
+- Some torrents started without the add-on's trackers, which left them with fewer peers.
+- Videos didn't stream when the check for a new streaming server got stuck.
+- A black picture when a new video started right as the last one stopped.
+- Words in italics were tiny in add-on subtitles.
+- Downloads failed for files with a "%" in their name.
+- The window grew a little on every start, and forgot it was maximized when you closed it while minimized.
+- Updates got stuck when your Downloads folder was moved or has another name.
+- Updating turned "Launch when Windows starts" off.
+- Windows ARM64: FFmpeg was downloaded again on every start.
+- stremio:// links didn't open the app on macOS, stopped working after closing the portable version, and stayed behind after uninstalling.
 
 ## 1.0.1
 
