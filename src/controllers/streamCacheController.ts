@@ -1,9 +1,10 @@
 // Clears the video data the streaming server keeps from what you watched.
 import { ipcMain } from "electron";
-import { promises as fs } from "fs";
-import { isAbsolute, join } from "path";
+import { promises as fs } from "node:fs";
+import { join, relative } from "node:path";
 import { getLogger } from "../utils/logger";
 import Helpers from "../utils/Helpers";
+import StreamingServer from "../utils/StreamingServer";
 import { IPC_CHANNELS, URLS } from "../constants";
 import { downloadController } from "./downloadController";
 
@@ -19,10 +20,12 @@ async function askServer(path: string): Promise<any> {
     return res.json();
 }
 
-// ask the server, it can be ours or Stremio Service
+// Ask the server which one is in use, it can be ours or Stremio Service. We delete in there,
+// so it has to be a folder we know and not just any path that comes back.
 async function cacheDir(): Promise<string> {
-    const root: unknown = (await askServer("/settings"))?.values?.cacheRoot;
-    if (typeof root !== "string" || !isAbsolute(root)) throw new Error("Streaming server has no cache folder");
+    const answer: unknown = (await askServer("/settings"))?.values?.cacheRoot;
+    const root = StreamingServer.cacheRoots().find(dir => typeof answer === "string" && relative(dir, answer) === "");
+    if (!root) throw new Error("Streaming server has no cache folder we know");
     return join(root, "stremio-cache");
 }
 
@@ -83,7 +86,7 @@ async function clear(): Promise<void> {
             logger.warn(`Could not delete a cached torrent: ${err}`);
         }
     }
-    logger.info(`Stream cache cleared${failed ? `, ${failed} folder(s) left` : ""}`);
+    logger.info(failed ? `Stream cache cleared, ${failed} folder(s) left` : "Stream cache cleared");
     if (failed) await Helpers.showAlert("warning", "Some files are still in use", "Not everything could be deleted. Close other players and try again.", ["OK"]);
 }
 

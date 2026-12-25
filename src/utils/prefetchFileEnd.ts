@@ -1,4 +1,4 @@
-import { setTimeout as sleep } from 'timers/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const TORRENT_URL = /^http:\/\/(127\.0\.0\.1|localhost):11470\/[0-9a-f]{40}\//i;
 const END_BYTES = 128 * 1024;

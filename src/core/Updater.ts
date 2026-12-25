@@ -1,7 +1,7 @@
 import { ipcRenderer, shell } from "electron"
-import { createWriteStream, mkdirSync, readFileSync, unlinkSync } from "fs";
+import { createWriteStream, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { getLogger } from "../utils/logger";
-import { join } from "path";
+import { join } from "node:path";
 import { IPC_CHANNELS, URLS } from "../constants";
 import Helpers from "../utils/Helpers";
 

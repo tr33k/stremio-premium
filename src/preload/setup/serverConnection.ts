@@ -12,7 +12,7 @@ let giveUpAt = 0;
 // and the player loads the video and subtitles all over again.
 export function connectStreamingServer(): void {
     giveUpAt = Date.now() + GIVE_UP_AFTER_MS;
-    if (timer === null) timer = setTimeout(check, 0);
+    timer ??= setTimeout(check, 0);
 }
 
 async function check(): Promise<void> {

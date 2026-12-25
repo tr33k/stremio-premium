@@ -413,30 +413,42 @@ class StreamingServer {
         }
     }
 
+    // where Stremio Service keeps its settings
+    private static serviceDirs(): string[] {
+        if (process.platform === "win32") {
+            const appData = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+            const localAppData = process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local");
+            return [join(appData, "stremio", "stremio-server"), join(localAppData, "stremio-server")];
+        }
+        if (process.platform === "darwin") return [join(homedir(), "Library", "Application Support", "stremio-server")];
+        if (process.platform !== "linux") return [];
+        if (process.env.FLATPAK_ID) {
+            return [process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server")];
+        }
+        return [
+            join(homedir(), ".stremio-server"),
+            join(homedir(), ".var", "app", "com.stremio.Service", "data", "stremio-server"),
+            join(homedir(), ".var", "app", "com.stremio.Stremio", "data", "stremio-server"),
+        ];
+    }
+
+    // The cache folders the servers on this computer use. People can move them to another
+    // drive, that's in the server's settings file.
+    public static cacheRoots(): string[] {
+        return [this.streamingServerDir, ...this.serviceDirs()].flatMap(dir => {
+            try {
+                const { cacheRoot } = JSON.parse(readFileSync(join(dir, "server-settings.json"), "utf8"));
+                return typeof cacheRoot === "string" && isAbsolute(cacheRoot) ? [cacheRoot, dir] : [dir];
+            } catch {
+                return [dir];
+            }
+        });
+    }
+
     // Tune server-settings.json. ownOnly = just our own server's folder,
     // otherwise Stremio Service's folders too.
     public static optimizeServerSettings(ownOnly = false): void {
-        const targetDirs: string[] = [this.streamingServerDir];
-
-        if (ownOnly) {
-            // built-in server, don't touch Stremio's folders
-        } else if (process.platform === "win32") {
-            const appData = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
-            const localAppData = process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local");
-            targetDirs.push(join(appData, "stremio", "stremio-server"));
-            targetDirs.push(join(localAppData, "stremio-server"));
-        } else if (process.platform === "darwin") {
-            targetDirs.push(join(homedir(), "Library", "Application Support", "stremio-server"));
-        } else if (process.platform === "linux") {
-            if (process.env.FLATPAK_ID) {
-                const flatpakServerDir = process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server");
-                targetDirs.push(flatpakServerDir);
-            } else {
-                targetDirs.push(join(homedir(), ".stremio-server"));
-                targetDirs.push(join(homedir(), ".var", "app", "com.stremio.Service", "data", "stremio-server"));
-                targetDirs.push(join(homedir(), ".var", "app", "com.stremio.Stremio", "data", "stremio-server"));
-            }
-        }
+        const targetDirs = ownOnly ? [this.streamingServerDir] : [this.streamingServerDir, ...this.serviceDirs()];
 
         for (const dir of targetDirs) {
             try {

@@ -105,8 +105,21 @@ interface Vote {
 
 // One end of it. extra = seconds that would be skipped on top of what a database says. Far
 // off is far off, but then the one that skips less is the safer one.
-const edge = (extra: number, factor = 1) =>
-    extra > MISS / 2 ? MISS / 2 + 0.01 : Math.min(MISS / 2, extra > 0 ? extra * factor : -extra);
+function edge(extra: number, factor = 1): number {
+    if (extra > MISS / 2) return MISS / 2 + 0.01;
+    return Math.min(MISS / 2, extra > 0 ? extra * factor : -extra);
+}
+
+// an odd length costs a bit, never more than ODD
+function oddness(span: Span, duration: number, usual: number, recap?: Span): number {
+    if (recap && overlap(span, recap)) return ODD;
+    return usual ? Math.min(ODD, Math.abs(lengthOf(span, duration) - usual)) : 0;
+}
+
+function longestLikely(usual: number): number {
+    if (usual === ANIME_LENGTH_S) return usual + 15;
+    return usual ? Math.min(usual * 2 + 10, LONGEST_S) : LONGEST_S;
+}
 
 function miss(vote: Vote, span: Span, duration: number): number {
     if (vote.none) return MISS;
@@ -120,7 +133,7 @@ const atChapter = ({ start, end }: Span, marks: number[]) =>
 // the time the databases agree on most
 function vote(votes: Vote[], duration: number, usual: number, marks: number[], recap?: Span): Span & { sure: boolean } | null {
     // it's about as long as in the other episodes and comes after the recap
-    const odd = (span: Span) => recap && overlap(span, recap) ? ODD : usual ? Math.min(ODD, Math.abs(lengthOf(span, duration) - usual)) : 0;
+    const odd = (span: Span) => oddness(span, duration, usual, recap);
     const cost = (span: Span) => votes.reduce((total, v) => total + miss(v, span, duration) * v.trust, 0) - (atChapter(span, marks) ? MISS / 2 : 0);
 
     // one can be right about the start and another one about the end
@@ -130,7 +143,7 @@ function vote(votes: Vote[], duration: number, usual: number, marks: number[], r
         return { span, cost: cost(span) + (odd(a) + odd(b)) / 2 };
     }));
     if (!options.length) return null; // or only known from another cut
-    const best = options.reduce((a, b) => b.cost < a.cost ? b : a).span;
+    const best = options.reduce((a, b) => b.cost < a.cost ? b : a, options[0]).span;
 
     const heads = (list: Vote[]) => list.reduce((total, v) => total + v.trust, 0);
     const backs = (v: Vote) => v.spans.some(s => overlap(s, best));
@@ -147,10 +160,8 @@ function vote(votes: Vote[], duration: number, usual: number, marks: number[], r
     const end = close(same.map(s => s.end ?? duration), best.end);
     // One database alone, and far too long: there's a scene in it. With an anime that's the one
     // before the opening, with anything else we can't tell.
-    const anime = usual === ANIME_LENGTH_S;
-    const longest = anime ? usual + 15 : usual ? Math.min(usual * 2 + 10, LONGEST_S) : LONGEST_S;
-    if (backers.length > 1 || end - start <= longest) return { start, end, sure };
-    return anime ? { start: end - usual, end, sure } : { start, end, sure: false };
+    if (backers.length > 1 || end - start <= longestLikely(usual)) return { start, end, sure };
+    return usual === ANIME_LENGTH_S ? { start: end - usual, end, sure } : { start, end, sure: false };
 }
 
 // what the databases that got this one right list besides it
@@ -162,7 +173,8 @@ function otherParts(votes: Vote[], span: Span): Vote[] {
 }
 
 const CHAPTER_KINDS: [RegExp, SegmentKind][] = [
-    [/^(op|opening|intro(duction)?|opening (credits|titles|theme)|main (title|titles|theme)|title sequence|titles|theme song)\b|\b(op|opening|intro)$/i, "intro"],
+    [/^(op|opening|intro(duction)?|opening (credits|titles|theme)|main (title|titles|theme)|title sequence|titles|theme song)\b/i, "intro"],
+    [/\b(op|opening|intro)$/i, "intro"],
     [/^(recap|previously|last time|story so far)\b|\brecap$/i, "recap"],
     [/^(ed|ending|outro|credits|end credits|end titles|closing( credits| titles)?)\b|\b(ed|ending|credits)$/i, "credits"],
     [/^(preview|next episode|next time|coming up)\b|\bpreview$/i, "preview"],
@@ -241,7 +253,7 @@ function chapterPair(length: number, marks: number[], near: number, reach: numbe
 
 function nearestShift(t: number, marks: number[]): number | null {
     const shifts = marks.map(mark => mark - t).filter(shift => Math.abs(shift) <= REACH_S);
-    return shifts.length ? shifts.reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a) : null;
+    return shifts.length ? shifts.reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a, shifts[0]) : null;
 }
 
 // moves the ends to the chapters next to them
@@ -267,6 +279,50 @@ function toChapters(span: Span & { sure: boolean }, marks: number[], usual: numb
     return pair ? { ...pair, sure: true } : { ...alignToChapters(span, marks), sure: span.sure };
 }
 
+type Found = Span & { kind: SegmentKind };
+
+// how long each kind usually is, 0 when there's no telling
+function usualLengths(known: Answer[], intros: Vote[], duration: number, anime: boolean): Record<SegmentKind, number> {
+    const season = known.find(a => a.usualIntro)?.usualIntro ?? 0;
+    const is90 = (length: number) => Math.abs(length - ANIME_LENGTH_S) < 1.5;
+    const like90 = season ? is90(season) : anime || intros.filter(v => v.spans.some(s => is90(lengthOf(s, duration)))).length > 1;
+    return { recap: 0, intro: like90 ? ANIME_LENGTH_S : season, credits: like90 ? ANIME_LENGTH_S : 0, preview: 0 };
+}
+
+// is a chapter that's vaguely named "Intro" the real one?
+function vagueFits(chapter: Span, online: Span | null, length: number, duration: number): boolean {
+    const off = length ? Math.abs(lengthOf(chapter, duration) - length) : 0;
+    if (!online) return off <= 15;
+    return overlap(chapter, online) || (length > 0 && off <= 3);
+}
+
+// what the databases say about one kind, lined up with the chapters
+function findOnline(kind: SegmentKind, votes: Vote[], marks: number[], length: number, duration: number, vague?: Span, recap?: Span): Found[] {
+    const exact = matchingChapters(votes, marks);
+    let online = exact ? { ...exact, sure: true } : vote(votes, duration, length, marks, recap);
+    if (vague && vagueFits(vague, online, length, duration)) return [{ ...vague, kind }];
+    if (!online) {
+        // no times anywhere, but the chapters can still give it away
+        const near = kind === "intro" ? 0 : duration;
+        const pair = length && duration ? chapterPair(length, marks, near, duration / 2) : null;
+        return pair ? [{ ...pair, kind }] : [];
+    }
+
+    // Credits can have a scene in between, so look for another part. For the rest only
+    // one database ever lists more than one, and nothing can confirm those. Fine when
+    // it's the only one that knows anything.
+    const found: Found[] = [];
+    const parts = kind === "credits" || votes.length === 1 ? 4 : 1;
+    for (let part = 0, left = votes; online && part < parts; part++) {
+        const { start, end, sure }: Span & { sure: boolean } = exact && !part ? online : toChapters(online, marks, length);
+        // credits are always there, only where they start can be in doubt
+        if (sure || kind === "credits") found.push({ kind, start, end });
+        left = otherParts(left, online);
+        online = vote(left, duration, length, marks);
+    }
+    return found;
+}
+
 // answers null = they aren't in yet, so only take what the chapters clearly name
 export function matchSegments(answers: Answer[] | null, chapters: ChapterInfo[], duration: number, anime = false): Segment[] {
     const known = answers ?? [];
@@ -279,53 +335,31 @@ export function matchSegments(answers: Answer[] | null, chapters: ChapterInfo[],
         trust: trust(a, duration),
     })).filter(v => v.none || v.spans.length);
 
-    const season = known.find(a => a.usualIntro)?.usualIntro ?? 0;
-    const is90 = (length: number) => Math.abs(length - ANIME_LENGTH_S) < 1.5;
-    const like90 = season ? is90(season) : anime || votesFor("intro").filter(v => v.spans.some(s => is90(lengthOf(s, duration)))).length > 1;
-    const usual = { recap: 0, intro: like90 ? ANIME_LENGTH_S : season, credits: like90 ? ANIME_LENGTH_S : 0, preview: 0 };
+    const intros = votesFor("intro");
+    const usual = usualLengths(known, intros, duration, anime);
+    // the recap is off by as much as the intro
+    const shift = copyShift(intros, marks);
+    const votes: Record<SegmentKind, Vote[]> = {
+        recap: votesFor("recap").map(v => shift ? { ...v, spans: v.spans.map(s => moved(s, shift)) } : v),
+        intro: intros,
+        credits: votesFor("credits"),
+        preview: votesFor("preview"),
+    };
 
-    const found: Array<Span & { kind: SegmentKind }> = [];
+    const found: Found[] = [];
     for (const kind of ["recap", "intro", "credits", "preview"] as const) {
         const fromFile = named.filter(s => s.kind === kind);
-        if (fromFile.some(s => !s.vague)) {
-            found.push(...fromFile);
-            continue;
-        }
-        if (!answers) continue;
-
-        // the recap is off by as much as the intro
-        const shift = kind === "recap" ? copyShift(votesFor("intro"), marks) : 0;
-        const votes = shift ? votesFor(kind).map(v => ({ ...v, spans: v.spans.map(s => moved(s, shift)) })) : votesFor(kind);
-        const length = usual[kind];
-        const exact = matchingChapters(votes, marks);
-        let online = exact ? { ...exact, sure: true }
-            : vote(votes, duration, length, marks, kind === "intro" ? found.find(s => s.kind === "recap") : undefined);
-        if (fromFile.length) {
-            const off = length ? Math.abs(lengthOf(fromFile[0], duration) - length) : 0;
-            if (online ? overlap(fromFile[0], online) || (length && off <= 3) : off <= 15) {
-                found.push(fromFile[0]);
-                continue;
-            }
-        }
-        if (!online && length && duration) {
-            // no times anywhere, but the chapters can still give it away
-            const pair = chapterPair(length, marks, kind === "intro" ? 0 : duration, duration / 2);
-            if (pair) found.push({ ...pair, kind });
-        }
-
-        // Credits can have a scene in between, so look for another part. For the rest only
-        // one database ever lists more than one, and nothing can confirm those. Fine when
-        // it's the only one that knows anything.
-        const parts = kind === "credits" || votes.length === 1 ? 4 : 1;
-        for (let part = 0, left = votes; online && part < parts; part++) {
-            const { start, end, sure } = exact && !part ? online : toChapters(online, marks, length);
-            // credits are always there, only where they start can be in doubt
-            if (sure || kind === "credits") found.push({ kind, start, end });
-            left = otherParts(left, online);
-            online = vote(left, duration, length, marks);
+        if (fromFile.some(s => !s.vague)) found.push(...fromFile);
+        else if (answers) {
+            const recap = kind === "intro" ? found.find(s => s.kind === "recap") : undefined;
+            found.push(...findOnline(kind, votes[kind], marks, usual[kind], duration, fromFile[0], recap));
         }
     }
+    return tidy(found);
+}
 
+// in order, without overlaps, and with an id for each
+function tidy(found: Found[]): Segment[] {
     const intro = found.find(s => s.kind === "intro");
     const toTheEnd = found.some(s => s.kind === "credits" && s.end === null);
     const count: Partial<Record<SegmentKind, number>> = {};

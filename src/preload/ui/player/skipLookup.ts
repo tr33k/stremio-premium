@@ -20,7 +20,7 @@ const ANI_MAPPINGS_URL = "https://api.ani.zip/mappings";
 const REQUEST_TIMEOUT_MS = 8000;
 const RETRY_DELAYS_MS = [2000, 6000];
 // overloaded or down for a moment. Anything else won't change when we ask again
-const RETRY_STATUS = [429, 502, 503, 504];
+const RETRY_STATUS = new Set([429, 502, 503, 504]);
 const KINDS: SegmentKind[] = ["intro", "recap", "credits", "preview"];
 // answers are always in this order, the most reliable one wins a tie
 const [SKIPDB, THEINTRODB, INTRODB, ANISKIP] = [0, 1, 2, 3];
@@ -51,12 +51,12 @@ interface Ids {
     episode?: number;
 }
 
-async function getJson(url: string): Promise<any | null> {
+async function getJson(url: string): Promise<any> {
     for (let attempt = 0; ; attempt++) {
         try {
             const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
             if (res.ok && res.status !== 204) return await res.json();
-            if (!RETRY_STATUS.includes(res.status)) return null;
+            if (!RETRY_STATUS.has(res.status)) return null;
             throw new Error(`HTTP ${res.status}`);
         } catch (err) {
             if (attempt >= RETRY_DELAYS_MS.length) throw err;
@@ -158,7 +158,7 @@ async function aniSkip(mal: number, episode: number, duration: number): Promise<
         const kind = ANISKIP_KINDS[result?.skipType];
         const start = Number(result?.interval?.startTime);
         const end = Number(result?.interval?.endTime);
-        if (!kind || !(end > start)) continue;
+        if (!kind || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
         byKind[kind] ??= { times: { [kind]: [{ start, end }] }, length: Number(result.episodeLength) || 0 };
     }
     return Object.values(byKind);

@@ -1,7 +1,7 @@
 import { app } from 'electron';
-import { execFileSync } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'fs';
-import { dirname, join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { getLogger } from './logger';
 import { systemTool } from './systemTool';
 
