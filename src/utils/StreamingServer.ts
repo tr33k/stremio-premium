@@ -1,6 +1,6 @@
-import { fork, execSync } from "child_process";
+import { ChildProcess, fork, execSync } from "child_process";
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, chmodSync, unlinkSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
-import { delimiter, isAbsolute, join } from "path";
+import { basename, delimiter, isAbsolute, join } from "path";
 import { getLogger } from "./logger";
 import Properties from "../core/Properties";
 import https from "https";
@@ -13,6 +13,13 @@ export interface SetupProgress {
     label: string;
     percent: number | null;
 }
+
+// the update check runs before the server starts, so it can't hold things up for long
+const VERSION_CHECK_TIMEOUT_MS = 5000;
+// give up on a download when nothing arrives for this long
+const DOWNLOAD_STALL_MS = 30_000;
+// the server writes a lot, start a new log once it's this big
+const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
 class StreamingServer {
     private static logger = getLogger("StreamingServer");
@@ -27,6 +34,7 @@ class StreamingServer {
     private static streamingServerDir = join(Properties.enhancedPath, "streamingserver");
     private static serverScriptPath = join(this.streamingServerDir, "server.js");
     private static logFilePath = join(Properties.enhancedPath, "stremio-server.log");
+    private static child: ChildProcess | null = null;
 
     private static getFFmpegUrl(): string {
         const platform =
@@ -84,7 +92,7 @@ class StreamingServer {
     private static readonly foundBinaries = new Set<string>(); // already logged
 
     // prefer a system ffmpeg, fall back to the one we downloaded
-    public static getFFmpegPath(): string {
+    private static getFFmpegPath(): string {
         const systemFFmpeg = this.getSystemBinaryPath("ffmpeg");
         if (systemFFmpeg) {
             return systemFFmpeg;
@@ -111,9 +119,10 @@ class StreamingServer {
     private static async downloadFile(url: string, dest: string, label = ""): Promise<void> {
         return new Promise((resolve, reject) => {
             const file = createWriteStream(dest);
+            file.on("error", reject);
 
             const request = (downloadUrl: string) => {
-                https.get(downloadUrl, { headers: { "User-Agent": "Stremio-Premium" } }, (res) => {
+                const req = https.get(downloadUrl, { headers: { "User-Agent": "Stremio-Premium" } }, (res) => {
                     // github release links redirect
                     if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                         const redirectUrl = new URL(res.headers.location, downloadUrl).toString();
@@ -151,6 +160,7 @@ class StreamingServer {
                     file.close();
                     reject(err);
                 });
+                req.setTimeout(DOWNLOAD_STALL_MS, () => req.destroy(new Error("Download timed out")));
             };
 
             request(url);
@@ -219,20 +229,11 @@ class StreamingServer {
                         .on('error', reject);
                 });
                 
-                const extDir = join(this.streamingServerDir, "ffmpeg-master-latest-win64-gpl");
-                const ffmpegSource = join(extDir, "bin", "ffmpeg.exe");
-                const ffprobeSource = join(extDir, "bin", "ffprobe.exe");
-                
-                if (fs.existsSync(ffmpegSource)) {
-                    fs.renameSync(ffmpegSource, join(this.streamingServerDir, "ffmpeg.exe"));
-                }
-                if (fs.existsSync(ffprobeSource)) {
-                    fs.renameSync(ffprobeSource, join(this.streamingServerDir, "ffprobe.exe"));
-                }
-                
-                if (fs.existsSync(extDir)) {
-                    fs.rmSync(extDir, { recursive: true, force: true });
-                }
+                // the folder in the zip is named like the zip, which differs for x64 and arm64
+                const extDir = join(this.streamingServerDir, basename(archiveUrl, ".zip"));
+                fs.renameSync(join(extDir, "bin", "ffmpeg.exe"), ffmpegPath);
+                fs.renameSync(join(extDir, "bin", "ffprobe.exe"), ffprobePath);
+                fs.rmSync(extDir, { recursive: true, force: true });
 
                 unlinkSync(archivePath);
                 return true;
@@ -321,10 +322,11 @@ class StreamingServer {
         return true;
     }
 
-    private static async fetchText(url: string): Promise<string> {
+    private static async fetchText(url: string, timeoutMs: number): Promise<string> {
+        const signal = AbortSignal.timeout(timeoutMs);
         return new Promise((resolve, reject) => {
             const request = (fetchUrl: string) => {
-                https.get(fetchUrl, { headers: { "User-Agent": "Stremio-Enhanced" } }, (res) => {
+                https.get(fetchUrl, { headers: { "User-Agent": "Stremio-Enhanced" }, signal }, (res) => {
                     if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                         request(new URL(res.headers.location, fetchUrl).toString());
                         return;
@@ -336,6 +338,7 @@ class StreamingServer {
                     let data = '';
                     res.on('data', chunk => data += chunk);
                     res.on('end', () => resolve(data));
+                    res.on('error', reject);
                 }).on("error", err => reject(err));
             };
             request(url);
@@ -345,7 +348,7 @@ class StreamingServer {
     // server.js version Stremio Service ships right now (from its Cargo.toml). null if offline
     private static async latestServerVersion(): Promise<string | null> {
         try {
-            const toml = await this.fetchText("https://raw.githubusercontent.com/Stremio/stremio-service/refs/heads/master/Cargo.toml");
+            const toml = await this.fetchText("https://raw.githubusercontent.com/Stremio/stremio-service/refs/heads/master/Cargo.toml", VERSION_CHECK_TIMEOUT_MS);
             const match = /\[package\.metadata\.server\][\s\S]*?version\s*=\s*"(v?\d+\.\d+\.\d+)"/.exec(toml);
             return match ? match[1] : null;
         } catch (error) {
@@ -411,30 +414,46 @@ class StreamingServer {
         }
     }
 
+    // where Stremio Service keeps its settings
+    private static serviceDirs(): string[] {
+        if (process.platform === "win32") {
+            const appData = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+            const localAppData = process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local");
+            return [join(appData, "stremio", "stremio-server"), join(localAppData, "stremio-server")];
+        }
+        if (process.platform === "darwin") return [join(homedir(), "Library", "Application Support", "stremio-server")];
+        if (process.platform !== "linux") return [];
+        if (process.env.FLATPAK_ID) {
+            return [process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server")];
+        }
+        return [
+            join(homedir(), ".stremio-server"),
+            join(homedir(), ".var", "app", "com.stremio.Service", "data", "stremio-server"),
+            join(homedir(), ".var", "app", "com.stremio.Stremio", "data", "stremio-server"),
+        ];
+    }
+
+    // The cache folders the servers on this computer use. People can move them to another
+    // drive, that's in the server's settings file.
+    public static cacheRoots(): string[] {
+        return this.rootsIn([this.streamingServerDir, ...this.serviceDirs()]);
+    }
+
+    private static rootsIn(dirs: string[]): string[] {
+        return dirs.flatMap(dir => {
+            try {
+                const { cacheRoot } = JSON.parse(readFileSync(join(dir, "server-settings.json"), "utf8"));
+                return typeof cacheRoot === "string" && isAbsolute(cacheRoot) ? [cacheRoot, dir] : [dir];
+            } catch {
+                return [dir];
+            }
+        });
+    }
+
     // Tune server-settings.json. ownOnly = just our own server's folder,
     // otherwise Stremio Service's folders too.
     public static optimizeServerSettings(ownOnly = false): void {
-        const targetDirs: string[] = [this.streamingServerDir];
-
-        if (ownOnly) {
-            // built-in server, don't touch Stremio's folders
-        } else if (process.platform === "win32") {
-            const appData = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
-            const localAppData = process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local");
-            targetDirs.push(join(appData, "stremio", "stremio-server"));
-            targetDirs.push(join(localAppData, "stremio-server"));
-        } else if (process.platform === "darwin") {
-            targetDirs.push(join(homedir(), "Library", "Application Support", "stremio-server"));
-        } else if (process.platform === "linux") {
-            if (process.env.FLATPAK_ID) {
-                const flatpakServerDir = process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server");
-                targetDirs.push(flatpakServerDir);
-            } else {
-                targetDirs.push(join(homedir(), ".stremio-server"));
-                targetDirs.push(join(homedir(), ".var", "app", "com.stremio.Service", "data", "stremio-server"));
-                targetDirs.push(join(homedir(), ".var", "app", "com.stremio.Stremio", "data", "stremio-server"));
-            }
-        }
+        const targetDirs = ownOnly ? [this.streamingServerDir] : [this.streamingServerDir, ...this.serviceDirs()];
 
         for (const dir of targetDirs) {
             try {
@@ -526,36 +545,60 @@ class StreamingServer {
         this.logger.info(`Using FFmpeg: ${ffmpegPath}`);
         this.logger.info(`Using FFprobe: ${ffprobePath}`);
 
-        const logStream = createWriteStream(this.logFilePath, { flags: "a" });
+        this.launch(ffmpegPath, ffprobePath);
+        process.on("exit", () => {
+            this.logger.info("Shutting down streaming server...");
+            this.child?.kill("SIGINT");
+        });
+    }
 
-        {
-            const serverEnv: NodeJS.ProcessEnv = {
-                ...process.env,
-                FFMPEG_BIN: ffmpegPath,
-                FFPROBE_BIN: ffprobePath,
-                SETTINGS_PATH: this.streamingServerDir,
-                // keep cache/data in our folder (removed on uninstall), not Stremio's shared one
-                APP_PATH: this.streamingServerDir,
-            };
-            if (process.env.FLATPAK_ID) {
-                serverEnv.APP_PATH = process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server");
-            }
-            const child = fork(this.serverScriptPath, [], {
-                stdio: ["ignore", "pipe", "pipe", "ipc"],
-                env: serverEnv,
-            });
+    private static launch(ffmpegPath: string, ffprobePath: string): void {
+        const logSize = statSync(this.logFilePath, { throwIfNoEntry: false })?.size ?? 0;
+        const logStream = createWriteStream(this.logFilePath, { flags: logSize > MAX_LOG_BYTES ? "w" : "a" });
 
-            if (child.stdout) child.stdout.pipe(logStream);
-            if (child.stderr) child.stderr.pipe(logStream);
-
-            this.logger.info("Streaming server started with PID: " + child.pid);
-
-            process.on("exit", () => {
-                this.logger.info("Shutting down streaming server...");
-                logStream.end();
-                if (child && !child.killed) child.kill("SIGINT");
-            });
+        const serverEnv: NodeJS.ProcessEnv = {
+            ...process.env,
+            FFMPEG_BIN: ffmpegPath,
+            FFPROBE_BIN: ffprobePath,
+            SETTINGS_PATH: this.streamingServerDir,
+            // keep cache/data in our folder (removed on uninstall), not Stremio's shared one
+            APP_PATH: this.streamingServerDir,
+        };
+        if (process.env.FLATPAK_ID) {
+            serverEnv.APP_PATH = process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server");
         }
+        const child = fork(this.serverScriptPath, [], {
+            stdio: ["ignore", "pipe", "pipe", "ipc"],
+            env: serverEnv,
+        });
+        this.child = child;
+        child.once("exit", () => {
+            if (this.child === child) this.child = null;
+        });
+
+        child.stdout?.pipe(logStream);
+        child.stderr?.pipe(logStream);
+
+        this.logger.info("Streaming server started with PID: " + child.pid);
+    }
+
+    // Stops our server, does the work and starts it again. False when the server using this
+    // cache folder isn't ours.
+    public static async whileStopped(cacheRoot: string, work: () => Promise<void>): Promise<boolean> {
+        const child = this.child;
+        if (!child || !this.rootsIn([this.streamingServerDir]).includes(cacheRoot)) return false;
+
+        const stopped = new Promise<void>(resolve => child.once("exit", () => resolve()));
+        child.kill("SIGINT");
+        const force = setTimeout(() => child.kill("SIGKILL"), 3000);
+        await stopped;
+        clearTimeout(force);
+        try {
+            await work();
+        } finally {
+            this.launch(this.getFFmpegPath(), this.getFFprobePath());
+        }
+        return true;
     }
 }
 

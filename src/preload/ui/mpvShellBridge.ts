@@ -5,6 +5,7 @@ import {
     isAllowedMpvReadProperty,
     isAllowedMpvSetPropertyName,
 } from '../../utils/mpvSecurity';
+import { releaseSoundDevice, wakeSoundDevice } from './player/soundWake';
 
 const CANVAS_ID = 'stremio-mpv-canvas';
 
@@ -506,6 +507,8 @@ export function setupMpvShellBridge(): boolean {
             } else if (parsed?.args?.[0] === 'mpv-event-ended') {
                 activeStream = false;
                 updateCanvasVisibility();
+            } else if (parsed?.args?.[0] === 'mpv-event-video-ready' && parsed.args[1]?.ready) {
+                releaseSoundDevice();
             }
         } catch {
             // Non-JSON or unrelated payload
@@ -544,6 +547,9 @@ export function setupMpvShellBridge(): boolean {
                         if (arg.length === 1 && arg[0] === 'stop') {
                             activeStream = false;
                             updateCanvasVisibility();
+                            releaseSoundDevice();
+                        } else if (arg[0] === 'loadfile') {
+                            wakeSoundDevice();
                         }
                     } else if (method === 'mpv-set-prop') {
                         if (!Array.isArray(arg) || !isAllowedMpvSetPropertyName(arg[0])) {

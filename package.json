@@ -64,6 +64,9 @@
     "appId": "com.tr33k.stremio-premium",
     "productName": "Stremio Premium",
     "asar": true,
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "files": [
       "**/*",
       "!resources/libmpv/**",
@@ -111,6 +114,14 @@
         "pkg"
       ],
       "icon": "images/icon.icns",
+      "protocols": [
+        {
+          "name": "Stremio link",
+          "schemes": [
+            "stremio"
+          ]
+        }
+      ],
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",

@@ -63,7 +63,7 @@ export interface ThumbnailPayload {
     height: number;
 }
 
-export type SubtitleStyle = 'classic' | 'yellow' | 'boxed';
+export type SubtitleStyle = 'default' | 'soft' | 'yellow' | 'boxed';
 
 export interface PlayerEnhancementPrefs {
     thumbnailPreview: boolean;

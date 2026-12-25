@@ -103,7 +103,6 @@ export const PLAYER_PATH_STORAGE_KEY: Record<string, string> = {
 
 // IPC Channel names for main <-> renderer communication
 export const IPC_CHANNELS = {
-    FIND_TRANSITIONS: 'find-transitions',
     MINIMIZE_WINDOW: 'minimize-window',
     MAXIMIZE_WINDOW: 'maximize-window',
     WINDOW_MAXIMIZED: 'window-maximized',
@@ -145,6 +144,8 @@ export const IPC_CHANNELS = {
     DELETE_DOWNLOADED: 'delete-downloaded',
     GET_LIBRARY_SERVER_URL: 'get-library-server-url',
     DOWNLOAD_PROGRESS: 'download-progress',
+    GET_STREAM_CACHE_SIZE: 'get-stream-cache-size',
+    CLEAR_STREAM_CACHE: 'clear-stream-cache',
     CONTROLLER_SET_ENABLED: 'controller-set-enabled',
     CONTROLLER_GET_CONNECTED: 'controller-get-connected',
     CONTROLLER_EVENT: 'controller-event',
@@ -211,7 +212,6 @@ export const TIMEOUTS = {
     ELEMENT_WAIT: 10000,
     INSTALL_COMPLETION: 120000,
     SERVICE_CHECK_INTERVAL: 5000,
-    SERVER_RELOAD_DELAY: 1500,
     CORESTATE_RETRY_INTERVAL: 1000,
     CORESTATE_MAX_RETRIES: 30,
 } as const;

@@ -1,83 +1,66 @@
 <div align="center">
 
-<img src="./images/icon.png" width="96" alt="Stremio Premium">
+<img src="./images/icon.png" width="96" alt="">
 
 # Stremio Premium
 
-The Stremio desktop client, rebuilt for people who care about playback.
+An unofficial Stremio desktop app with a better player.<br>
+Windows, macOS and Linux.
 
 [![Release](https://img.shields.io/github/v/release/tr33k/stremio-premium?style=flat-square&color=7B5BF5&cacheSeconds=3600)](https://github.com/tr33k/stremio-premium/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/tr33k/stremio-premium/total?style=flat-square&color=7B5BF5&cacheSeconds=3600)](https://github.com/tr33k/stremio-premium/releases)
 [![License](https://img.shields.io/badge/license-MIT-7B5BF5?style=flat-square)](LICENSE.md)
-[![Platforms](https://img.shields.io/badge/windows%20·%20macos%20·%20linux-7B5BF5?style=flat-square)](https://github.com/tr33k/stremio-premium/releases/latest)
 
-[Download](https://github.com/tr33k/stremio-premium/releases/latest) · [Report a bug](https://github.com/tr33k/stremio-premium/issues/new?template=bug_report.md) · [Request a feature](https://github.com/tr33k/stremio-premium/issues/new?template=feature_request.md)
+[Install](#install) · [How skipping works](#how-skipping-works) · [Report a bug](https://github.com/tr33k/stremio-premium/issues/new?template=bug_report.md) · [Request a feature](https://github.com/tr33k/stremio-premium/issues/new?template=feature_request.md)
 
 </div>
 
-> [!IMPORTANT]
-> **Stremio Premium is an unofficial, community-built client.** It is not affiliated with, endorsed by or sponsored by Stremio or Smart Code OOD. "Stremio" is a trademark of its respective owner. This project does not host, provide or distribute any content.
+![Paused player with the title logo, quality, audio and subtitle info, download speed and end time](./images/screenshots/pause-screen.jpg)
 
-## What it adds
+This is a fork of [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhanced). You sign in with your normal Stremio account, and your library and add-ons work as usual. You don't need to install Stremio Service, the app runs the streaming server itself.
 
-Everything Stremio already does works as usual.
+Not affiliated with or endorsed by Stremio or Smart Code OOD. "Stremio" is a trademark of its owner. The app doesn't host or provide any content, and it doesn't unlock Stremio's paid features.
 
-### New in this fork
+## Features
 
-**Skip intro, recap and credits.** Timings come from the file's own chapters, [TheIntroDB](https://theintrodb.org) and, for anime, [AniSkip](https://aniskip.com), then get lined up with the cuts in your copy of the episode. Skip with one click or automatically, or close the prompt with × to keep watching. The button fills up as the intro plays.
+### Skip intro, recap and credits
 
-**Media info from the video itself.** Resolution, codec, bit depth, frame rate, HDR10 / HDR10+ / Dolby Vision and audio, including Atmos, DTS-HD MA and DTS:X, come from what mpv is decoding. A wrong release name doesn't show wrong info.
+Click the button to skip, or × to keep watching. There's a setting to skip intros and recaps automatically. The times come from the file's chapters and from free databases that viewers fill in, [more on that below](#how-skipping-works).
 
-```
-4K  HEVC 10-bit 23.976 fps DV HDR10+   English DD+ Atmos 5.1   English add-on
-```
+![Skip credits button in the player, with the credits marked on the seek bar](./images/screenshots/skip-button.jpg)
 
-**Pause screen.** Pausing shows the title logo, media info, audio and subtitle tracks, year, genre and source.
+### Player info
 
-**Live stream stats.** Peers, download speed, downloaded amount, clock and end time sit in the player bar and follow the player controls.
+- Resolution, codec, frame rate, HDR format and audio format. This is read from the video that's playing, not from the release name.
+- Peers, download speed, clock and the time the video ends.
+- Age rating and content warnings when a title starts. They come from IMDb and Wikidata, or Kitsu for anime.
+- Title logo, tracks and source when you pause.
 
-**Subtitle styles.** Classic, Yellow or Boxed, picked in the player's subtitles menu. For add-on subtitles only, embedded ones keep their own look.
+### Subtitle styles
 
-**Night mode.** A switch in the audio menu that evens out loud and quiet parts, for watching at low volume.
+Add-on subtitles can be shown in four styles. Default looks like embedded subtitles and follows the color, outline, size and position from Stremio's settings. Embedded subtitles only follow those settings, and picture-based ones (PGS) can't be restyled at all.
 
-**Maturity ratings.** Age rating and content descriptors appear as a title starts, sourced from IMDb parental guidance and Wikidata, and for anime from Kitsu when IMDb has nothing.
+<img src="./images/screenshots/subtitle-styles.jpg" width="640" alt="Subtitles menu with the Default, Classic, Yellow and Boxed styles">
 
-**No Stremio Service needed.** The streaming server and ffmpeg are downloaded and run by the app itself.
+### Night mode
+
+A switch in the audio menu that makes loud parts quieter and quiet parts louder. The audio delay is in the same menu.
+
+<img src="./images/screenshots/night-mode.jpg" width="640" alt="Audio menu with the delay and night mode">
+
+### Clear Cache
+
+Torrents you stream are saved on your disk while you watch. Under Settings > Player you can see how much space they take up and delete them. Your library, watch progress and downloads are kept.
+
+<img src="./images/screenshots/clear-cache.jpg" width="640" alt="Clear Cache setting with 2.4 GB saved">
 
 ### From Stremio Enhanced
 
-These come from [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhanced) by REVENGE977:
-
-- Embedded mpv player in place of the browser player
+- mpv as the built-in player
 - Upscaling shaders (Anime4K, FSRCNNX, ArtCNN, FidelityFX CAS) and frame interpolation
 - Seek bar thumbnails and a stats overlay
-- Themes, plugins and an in-app marketplace
-- Gamepad navigation and Discord Rich Presence
-
-## Screenshots
-
-<table>
-  <tr>
-    <td colspan="2"><img src="./images/screenshots/skip-intro.png" alt="Player with the skip intro button, maturity rating, stream stats and media info"></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">Skip intro, maturity rating, stream stats and media info</td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="./images/screenshots/pause-screen.png" alt="Pause screen with title logo, media info and tracks"></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">Pause screen</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="./images/screenshots/subtitle-styles.png" alt="Subtitles menu with Classic, Yellow and Boxed styles"></td>
-    <td width="50%"><img src="./images/screenshots/night-mode.png" alt="Audio menu with the night mode switch"></td>
-  </tr>
-  <tr>
-    <td align="center">Subtitle styles</td>
-    <td align="center">Night mode</td>
-  </tr>
-</table>
+- Themes, plugins and a marketplace for both
+- Gamepad support and Discord Rich Presence
 
 ## Install
 
@@ -92,7 +75,48 @@ Download version 1.0.1 for your platform, or browse every file on the [release p
 | **Linux** (x64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-amd64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x86_64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x64.tar.gz) |
 | **Linux** (ARM64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.tar.gz) |
 
-The streaming server is set up automatically on first launch, using FFmpeg if it's already installed. Uninstalling removes everything the app stored, including your sign-in.
+On Windows and macOS, take the installer. The portable version runs without installing. On Linux, use the .deb on Ubuntu and Debian and the AppImage on anything else. You need at least Ubuntu 24.04, Debian 13 or Fedora 39.
+
+The app isn't code-signed, so Windows and macOS may warn you the first time. On Windows, click More info > Run anyway. On macOS, allow it under System Settings > Privacy & Security. Only do this for files from the release page above.
+
+On first launch the app downloads the streaming server, and FFmpeg if you don't have it, so you need to be online.
+
+### Updating
+
+Update from the app's settings, or install the new version over the old one. You stay signed in and keep your settings. If you use the portable version, the .deb or the .tar.gz, download the new file from the release page instead.
+
+### Uninstalling
+
+On Windows, uninstalling also removes your sign-in and everything else the app stored. On macOS and Linux, delete the data folder yourself:
+
+- macOS: `~/Library/Application Support/stremio-premium`
+- Linux: `~/.config/stremio-premium`
+
+## How skipping works
+
+If the file has chapters with names like "Opening" or "Credits", the app uses those. They're exact for your copy.
+
+It also asks [IntroDB](https://introdb.app), [TheIntroDB](https://theintrodb.org) and [SkipDB](https://skipdb.tv), for everything the chapters don't name. If none of them know the episode and it's an anime, it asks [AniSkip](https://github.com/aniskip) too. They get the title's ID, the season and episode, and the length of the video. Nothing about your account is sent.
+
+All of these databases have some wrong entries, so the app compares them:
+
+1. Impossible times are dropped, like an intro in the second half of the episode. So are studio logos.
+2. Times made for a much longer or shorter cut count less.
+3. The time most databases agree on is used.
+4. If there are chapters near that time, or two chapters as far apart as the intro is long, the app moves the time to them. Those chapters don't need names.
+5. If the databases disagree and the chapters don't help, there is no intro or recap button.
+
+The video itself is never scanned, so this doesn't slow down playback.
+
+It doesn't work, or not well, when:
+
+- Nobody has added the episode yet. This is common with new and little-known shows.
+- Only one database has the episode and its time is wrong. There's nothing to compare it with.
+- The file has no chapters. The times can then be off by a few seconds.
+- You have another cut than the one that was timed, and the file has no chapters.
+- Stremio doesn't know what the video is, for example your own files. Named chapters still work.
+
+You can add missing times or correct wrong ones on [IntroDB](https://introdb.app) and [TheIntroDB](https://theintrodb.org).
 
 ## Build
 
@@ -109,14 +133,18 @@ Package installers with `npm run build:win`, `build:mac:arm64`, `build:mac:x64` 
 
 ## Contributing
 
-Issues and pull requests are welcome. Start with the [contributing guide](.github/CONTRIBUTING.md); report vulnerabilities through the [security policy](.github/SECURITY.md).
+Issues and pull requests are welcome, see the [contributing guide](.github/CONTRIBUTING.md). Please report security problems as described in the [security policy](.github/SECURITY.md).
 
 ## Credits
 
-Built on [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhanced), created by [@REVENGE977](https://github.com/REVENGE977). Additional enhancements by [@tr33k](https://github.com/tr33k).
+Built on [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhanced), created by [@REVENGE977](https://github.com/REVENGE977). Changes in this fork by [@tr33k](https://github.com/tr33k).
 
 Powered by [Stremio Web](https://github.com/Stremio/stremio-web), [mpv](https://mpv.io) and [Electron](https://www.electronjs.org).
 
+Skip times by [IntroDB](https://introdb.app), [TheIntroDB](https://theintrodb.org), [AniSkip](https://github.com/aniskip) and [SkipDB](https://skipdb.tv), whose data is available under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+
+Screenshots show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
 ## License
 
-[MIT](LICENSE.md). Unofficial project, not affiliated with Stremio.
+[MIT](LICENSE.md)

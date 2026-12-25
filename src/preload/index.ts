@@ -11,7 +11,8 @@ import { alertAPI } from './api/alert';
 import { settingsAPI } from './api/settings';
 
 // controllers
-import { initializeUserSettings, reloadServer, applyUserTheme, loadEnabledPlugins } from "./setup/initialization";
+import { initializeUserSettings, applyUserTheme, loadEnabledPlugins } from "./setup/initialization";
+import { connectStreamingServer } from "./setup/serverConnection";
 import { watchStreamingServerStatus } from "./setup/streamingServerStatus";
 import { addTitleBar, getTransparencyStatus } from "./ui/titleBar";
 import { checkSettings } from "./ui/settings/settingsInjector";
@@ -166,7 +167,7 @@ window.addEventListener("load", () => {
     setupControllerBadges();
     syncEscExitFullscreenSetting();
     ipcRenderer.send(IPC_CHANNELS.SET_AUTOKILL_SERVICE, localStorage.getItem(STORAGE_KEYS.AUTOKILL_SERVICE) !== "false");
-    reloadServer();
+    connectStreamingServer();
     watchStreamingServerStatus();
     applyUserTheme();
 

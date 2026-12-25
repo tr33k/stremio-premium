@@ -1,7 +1,7 @@
 // Player info: a status bar in the top row ("27 peers · 3.40 MB/s · 270 MB of 1.6 GB | 21:04 · Ends 23:10")
 // plus the media row (mediaRow.ts) while the controls are up, and the same card with
 // PAUSED + the logo when paused.
-// Data comes from streamData.ts, containerProbe.ts and labels.ts.
+// Data comes from streamData.ts, mpv (containerProbe.ts without it) and labels.ts.
 import { STORAGE_KEYS } from "../../../../constants";
 import { readFlag, writeFlag } from "../../../../utils/flags";
 import { PlaybackStats } from "../../../../interfaces/PlayerEnhancements";
@@ -86,7 +86,7 @@ async function loadStreamInfo(): Promise<void> {
             containerFor = info.mediaUrl;
             container = null;
             probeState = "pending";
-            startProbe(info.mediaUrl);
+            if (!isEmbeddedMpvEnabled()) startProbe(info.mediaUrl); // mpv reads the same details itself
             lastNetPoll = 0; // refresh peers/speed now
         }
     } finally {
