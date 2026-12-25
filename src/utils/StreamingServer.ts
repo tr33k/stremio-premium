@@ -1,4 +1,4 @@
-import { fork, execSync } from "child_process";
+import { ChildProcess, fork, execSync } from "child_process";
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, chmodSync, unlinkSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
 import { basename, delimiter, isAbsolute, join } from "path";
 import { getLogger } from "./logger";
@@ -34,6 +34,7 @@ class StreamingServer {
     private static streamingServerDir = join(Properties.enhancedPath, "streamingserver");
     private static serverScriptPath = join(this.streamingServerDir, "server.js");
     private static logFilePath = join(Properties.enhancedPath, "stremio-server.log");
+    private static child: ChildProcess | null = null;
 
     private static getFFmpegUrl(): string {
         const platform =
@@ -435,7 +436,11 @@ class StreamingServer {
     // The cache folders the servers on this computer use. People can move them to another
     // drive, that's in the server's settings file.
     public static cacheRoots(): string[] {
-        return [this.streamingServerDir, ...this.serviceDirs()].flatMap(dir => {
+        return this.rootsIn([this.streamingServerDir, ...this.serviceDirs()]);
+    }
+
+    private static rootsIn(dirs: string[]): string[] {
+        return dirs.flatMap(dir => {
             try {
                 const { cacheRoot } = JSON.parse(readFileSync(join(dir, "server-settings.json"), "utf8"));
                 return typeof cacheRoot === "string" && isAbsolute(cacheRoot) ? [cacheRoot, dir] : [dir];
@@ -540,37 +545,60 @@ class StreamingServer {
         this.logger.info(`Using FFmpeg: ${ffmpegPath}`);
         this.logger.info(`Using FFprobe: ${ffprobePath}`);
 
+        this.launch(ffmpegPath, ffprobePath);
+        process.on("exit", () => {
+            this.logger.info("Shutting down streaming server...");
+            this.child?.kill("SIGINT");
+        });
+    }
+
+    private static launch(ffmpegPath: string, ffprobePath: string): void {
         const logSize = statSync(this.logFilePath, { throwIfNoEntry: false })?.size ?? 0;
         const logStream = createWriteStream(this.logFilePath, { flags: logSize > MAX_LOG_BYTES ? "w" : "a" });
 
-        {
-            const serverEnv: NodeJS.ProcessEnv = {
-                ...process.env,
-                FFMPEG_BIN: ffmpegPath,
-                FFPROBE_BIN: ffprobePath,
-                SETTINGS_PATH: this.streamingServerDir,
-                // keep cache/data in our folder (removed on uninstall), not Stremio's shared one
-                APP_PATH: this.streamingServerDir,
-            };
-            if (process.env.FLATPAK_ID) {
-                serverEnv.APP_PATH = process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server");
-            }
-            const child = fork(this.serverScriptPath, [], {
-                stdio: ["ignore", "pipe", "pipe", "ipc"],
-                env: serverEnv,
-            });
-
-            if (child.stdout) child.stdout.pipe(logStream);
-            if (child.stderr) child.stderr.pipe(logStream);
-
-            this.logger.info("Streaming server started with PID: " + child.pid);
-
-            process.on("exit", () => {
-                this.logger.info("Shutting down streaming server...");
-                logStream.end();
-                if (child && !child.killed) child.kill("SIGINT");
-            });
+        const serverEnv: NodeJS.ProcessEnv = {
+            ...process.env,
+            FFMPEG_BIN: ffmpegPath,
+            FFPROBE_BIN: ffprobePath,
+            SETTINGS_PATH: this.streamingServerDir,
+            // keep cache/data in our folder (removed on uninstall), not Stremio's shared one
+            APP_PATH: this.streamingServerDir,
+        };
+        if (process.env.FLATPAK_ID) {
+            serverEnv.APP_PATH = process.env.APP_PATH || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "stremio-server");
         }
+        const child = fork(this.serverScriptPath, [], {
+            stdio: ["ignore", "pipe", "pipe", "ipc"],
+            env: serverEnv,
+        });
+        this.child = child;
+        child.once("exit", () => {
+            if (this.child === child) this.child = null;
+        });
+
+        child.stdout?.pipe(logStream);
+        child.stderr?.pipe(logStream);
+
+        this.logger.info("Streaming server started with PID: " + child.pid);
+    }
+
+    // Stops our server, does the work and starts it again. False when the server using this
+    // cache folder isn't ours.
+    public static async whileStopped(cacheRoot: string, work: () => Promise<void>): Promise<boolean> {
+        const child = this.child;
+        if (!child || !this.rootsIn([this.streamingServerDir]).includes(cacheRoot)) return false;
+
+        const stopped = new Promise<void>(resolve => child.once("exit", () => resolve()));
+        child.kill("SIGINT");
+        const force = setTimeout(() => child.kill("SIGKILL"), 3000);
+        await stopped;
+        clearTimeout(force);
+        try {
+            await work();
+        } finally {
+            this.launch(this.getFFmpegPath(), this.getFFprobePath());
+        }
+        return true;
     }
 }
 

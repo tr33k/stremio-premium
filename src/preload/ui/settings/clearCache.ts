@@ -1,6 +1,7 @@
 // "Clear cache" row on the Player page
 import { ipcRenderer } from "electron";
 import { CLASSES, IPC_CHANNELS } from "../../../constants";
+import { connectStreamingServer } from "../../setup/serverConnection";
 
 let row: HTMLElement | null = null;
 let busy = false;
@@ -25,6 +26,8 @@ async function run(channel: string): Promise<void> {
     if (button) button.style.opacity = "0.5";
     try {
         showSize(await ipcRenderer.invoke(channel));
+        // the server was restarted, Stremio may have noticed
+        if (channel === IPC_CHANNELS.CLEAR_STREAM_CACHE) connectStreamingServer();
     } finally {
         if (button) button.style.opacity = "";
         busy = false;
