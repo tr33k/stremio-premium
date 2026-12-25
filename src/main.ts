@@ -27,6 +27,7 @@ import { externalPlayerController, openExternalUrlOrPlaylist } from "./controlle
 import { mpvPlayerController } from "./controllers/mpvPlayerController";
 import { setupServiceController, terminateStremioServiceIfEnabled } from "./controllers/serviceController";
 import { downloadController } from "./controllers/downloadController";
+import { streamCacheController } from "./controllers/streamCacheController";
 import { trayController, resolveAppIconPath } from "./controllers/trayController";
 import { gamepadController } from "./controllers/gamepadController";
 import { subtitleProxyController } from "./controllers/subtitleProxyController";
@@ -55,7 +56,10 @@ const useStremioServiceFlagPath = join(app.getPath("userData"), "use_stremio_ser
 const transparencyEnabled = existsSync(transparencyFlagPath);
 let escExitFullscreenEnabled = true;
 
-app.commandLine.appendSwitch('disable-features', 'BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,UseChromeOSDirectVideoDecoder');
+const disabledFeatures = ['BlockInsecurePrivateNetworkRequests', 'PrivateNetworkAccessSendPreflights', 'UseChromeOSDirectVideoDecoder'];
+// mpv plays the sound, Chromium only wakes the device (soundWake.ts): not worth a process of its own
+if (process.platform === 'win32') disabledFeatures.push('AudioServiceOutOfProcess');
+app.commandLine.appendSwitch('disable-features', disabledFeatures.join(','));
 app.commandLine.appendSwitch('ignore-connections-limit', 'localhost,127.0.0.1');
 app.commandLine.appendSwitch('proxy-bypass-list', '127.0.0.1,localhost,::1');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -71,7 +75,7 @@ if (!gotLock) {
     app.on('second-instance', (_, argv) => {
         // Windows/Linux: protocol URL comes as a command line argument
         const url = argv.find(arg => arg.startsWith('stremio://'));
-        if (url) handleStremioURL(url);
+        if (url) openStremioURL(url);
 
         if (mainWindow) {
             if (mainWindow.isMinimized()) mainWindow.restore();
@@ -80,6 +84,13 @@ if (!gotLock) {
         }
     });
 }
+
+// macOS: protocol URLs are sent via 'open-url', also the one that started the app, so
+// this can't wait until everything is ready
+app.on('open-url', (event, url) => {
+    event.preventDefault();
+    openStremioURL(url);
+});
 
 function setupMacApplicationMenu(): void {
     if (process.platform !== "darwin") return;
@@ -243,6 +254,11 @@ function createWindow() {
         mainWindow = null;
         void terminateStremioServiceIfEnabled();
     });
+
+    if (waitingUrl) {
+        handleStremioURL(waitingUrl);
+        waitingUrl = null;
+    }
 }
 
 // Use Stremio Service for streaming
@@ -346,27 +362,24 @@ app.on("ready", async () => {
         escExitFullscreenEnabled = Boolean(enabled);
     });
     setupMacApplicationMenu();
+    // Handle any URL passed on first launch (Windows/Linux)
+    waitingUrl ??= process.argv.find(arg => arg.startsWith('stremio://')) ?? null;
     createWindow();
+    startupDone = true;
     if (transparencyEnabled) setupWindowControls();
     setupWindowTransparency(transparencyFlagPath);
     gpuController.initIPC(userDataPath);
     externalPlayerController.initIPC();
     downloadController.initIPC();
+    streamCacheController.initIPC();
     gamepadController.initIPC(() => mainWindow);
 
-    // macOS: protocol URLs are sent via 'open-url'
-    app.on('open-url', (event, url) => {
-        event.preventDefault();
-        handleStremioURL(url);
-    });
-
-    if (!process.env.FLATPAK_ID && !app.isDefaultProtocolClient('stremio')) {
-        app.setAsDefaultProtocolClient('stremio');
+    // the portable version runs from a temp folder that's gone afterwards, links have to
+    // open the file the user started
+    const linkTarget = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    if (!process.env.FLATPAK_ID && !app.isDefaultProtocolClient('stremio', linkTarget)) {
+        app.setAsDefaultProtocolClient('stremio', linkTarget);
     }
-
-    // Handle any URL passed on first launch (Windows/Linux)
-    const launchUrl = process.argv.find(arg => arg.startsWith('stremio://'));
-    if (launchUrl) handleStremioURL(launchUrl);
 
     app.on("activate", () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -506,6 +519,16 @@ app.on('browser-window-created', (_, window) => {
         }
     });
 });
+
+// a link that came before there was a window to open it in
+let waitingUrl: string | null = null;
+let startupDone = false;
+
+function openStremioURL(url: string) {
+    if (mainWindow) return handleStremioURL(url);
+    waitingUrl = url;
+    if (startupDone) createWindow(); // macOS keeps running without one
+}
 
 function handleStremioURL(url: string) {
     try {

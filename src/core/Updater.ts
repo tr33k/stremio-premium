@@ -1,9 +1,8 @@
-import { homedir } from "os";
-import { shell } from "electron"
-import { createWriteStream, readFileSync, unlinkSync } from "fs";
+import { ipcRenderer, shell } from "electron"
+import { createWriteStream, mkdirSync, readFileSync, unlinkSync } from "fs";
 import { getLogger } from "../utils/logger";
 import { join } from "path";
-import { URLS } from "../constants";
+import { IPC_CHANNELS, URLS } from "../constants";
 import Helpers from "../utils/Helpers";
 
 export interface GitHubReleaseAsset {
@@ -173,7 +172,9 @@ class Updater {
             this.logger.info(`Downloading update: ${asset.name}...`);
             btnElement.innerText = "Downloading...";
 
-            const downloadsPath = join(homedir(), 'Downloads');
+            // can be moved or have another name
+            const downloadsPath: string = await ipcRenderer.invoke(IPC_CHANNELS.GET_DOWNLOADS_PATH);
+            mkdirSync(downloadsPath, { recursive: true });
             filePath = join(downloadsPath, asset.name);
 
             const response = await fetch(asset.url);
@@ -226,6 +227,7 @@ class Updater {
             writeStream.on("finish", resolve);
             writeStream.on("error", reject);
         });
+        streamDone.catch(() => {}); // reported below, wherever we're waiting
 
         try {
             if (!response.body) {
@@ -247,7 +249,8 @@ class Updater {
                 if (!value || value.byteLength === 0) continue;
 
                 if (!writeStream.write(value)) {
-                    await new Promise<void>((resolve) => writeStream.once("drain", resolve));
+                    // a file that can't be written never drains
+                    await Promise.race([new Promise<void>((resolve) => writeStream.once("drain", resolve)), streamDone]);
                 }
 
                 downloadedBytes += value.byteLength;

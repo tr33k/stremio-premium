@@ -25,7 +25,7 @@ export const FEATURE_TOGGLE_GROUPS: ToggleGroup[] = [
             {
                 id: "skipsegmentsToggle",
                 label: "Skip Intro / Recap / Credits",
-                description: "Show a skip button during intros, recaps, credits and previews, and mark them on the seek bar. Timestamps come from TheIntroDB.",
+                description: "Show a skip button during intros, recaps, credits and previews, and mark them on the seek bar. Times come from your file's chapters, IntroDB, TheIntroDB and SkipDB, plus AniSkip for anime.",
                 get: isSkipSegmentsEnabled,
                 set: setSkipSegmentsEnabled,
             },

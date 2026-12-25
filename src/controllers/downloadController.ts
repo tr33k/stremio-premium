@@ -139,11 +139,19 @@ function resolveTarget(relativePath: string, folder?: string | null): string {
     return target;
 }
 
+function safeDecode(text: string): string {
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        return text; // a plain "%" in the name, nothing to decode
+    }
+}
+
 function extensionFromResponse(res: Response, url: string): string {
     const disposition = res.headers.get("content-disposition") || "";
     const named = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
     if (named) {
-        const ext = extname(decodeURIComponent(named[1]));
+        const ext = extname(safeDecode(named[1]));
         if (ext) return ext;
     }
     const fromUrl = extname(new URL(res.url || url).pathname);
@@ -454,6 +462,8 @@ function cancel(id: string): boolean {
 }
 
 export const downloadController = {
+    isBusy: (): boolean => [...jobs.values()].some(j => ACTIVE.includes(j.state)),
+
     initIPC: () => {
         restore();
         pump();

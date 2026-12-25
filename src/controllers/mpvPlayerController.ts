@@ -8,6 +8,7 @@ import { getLogger } from '../utils/logger';
 import { resolveBundledLibmpvPath } from '../utils/LibmpvResolver';
 import { ShaderManager } from '../utils/ShaderManager';
 import { isAllowedMpvReadProperty, validateMpvCommand, validateMpvSetProperty } from '../utils/mpvSecurity';
+import { prefetchFileEnd } from '../utils/prefetchFileEnd';
 import { isWindowFullscreen, onWindowFullscreenChange, setWindowFullscreen } from '../utils/WindowFullscreen';
 import { trayController } from './trayController';
 import { thumbnailController } from './thumbnailController';
@@ -105,7 +106,8 @@ function parseSubScale(raw: unknown): number | null {
 }
 
 function parseSubStyle(raw: unknown): SubtitleStyle {
-    return raw === 'yellow' || raw === 'boxed' ? raw : 'classic';
+    // 'classic' is what the old default was saved as, those get the new one
+    return raw === 'soft' || raw === 'yellow' || raw === 'boxed' ? raw : 'default';
 }
 
 function parseSubSizeStep(raw: unknown): number {
@@ -185,6 +187,11 @@ class VideoReadyState {
         }
     }
 
+    // the newest loadfile hasn't started yet, so events still belong to the file before it
+    public isWaitingForFile(): boolean {
+        return this.currentLoadId !== null && this.pendingLoadIds.includes(this.currentLoadId);
+    }
+
     public markReady(): number | null {
         if (this.currentLoadId === null) return null;
         if (this.fileLoadedId !== this.currentLoadId || this.readySentId === this.currentLoadId) {
@@ -258,7 +265,7 @@ class MpvPlayerController {
     private subScale: number | null = null;
     private subSizeStep = DEFAULT_SUB_SIZE_STEP;
     private lastStremioSubScale: number | null = null;
-    private subStyle: SubtitleStyle = 'classic'; // only saved here, the page draws add-on subtitles
+    private subStyle: SubtitleStyle = 'default'; // only saved here, the page draws add-on subtitles
     private nightModeEnabled = false;
 
     public isAvailable(): boolean {
@@ -1290,6 +1297,7 @@ class MpvPlayerController {
             this.reconcileHdrMode();
             this.preventDisplaySleep();
             thumbnailController.setSource(cmdArgs[0] || null);
+            void prefetchFileEnd(cmdArgs[0] || null);
             this.emitChaptersUpdate([]);
             this.sendShellEvent('mpv-event-video-ready', { loadId, ready: false });
         } else if (cmdName === 'stop') {
@@ -1301,6 +1309,7 @@ class MpvPlayerController {
             this.reconcileHdrMode();
             this.allowDisplaySleep();
             thumbnailController.setSource(null);
+            void prefetchFileEnd(null);
             this.emitChaptersUpdate([]);
             this.sendShellEvent('mpv-event-video-ready', { loadId, ready: false });
         }
@@ -1413,12 +1422,16 @@ class MpvPlayerController {
                 break;
 
             case 'end-file': {
-                this.playbackActive = false;
-                this.streamHdrGamma = null;
-                this.reconcileHdrMode();
-                this.allowDisplaySleep();
-                thumbnailController.setSource(null);
-                this.emitChaptersUpdate([]);
+                // when a new video was already asked for, this is the old one ending.
+                // Switching off now would leave the new one without a picture
+                if (!this.videoReadyState.isWaitingForFile()) {
+                    this.playbackActive = false;
+                    this.streamHdrGamma = null;
+                    this.reconcileHdrMode();
+                    this.allowDisplaySleep();
+                    thumbnailController.setSource(null);
+                    this.emitChaptersUpdate([]);
+                }
 
                 const reason = event.reason || 'other';
                 const error = reason === 'error'

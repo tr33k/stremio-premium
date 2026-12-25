@@ -144,6 +144,8 @@ export const IPC_CHANNELS = {
     DELETE_DOWNLOADED: 'delete-downloaded',
     GET_LIBRARY_SERVER_URL: 'get-library-server-url',
     DOWNLOAD_PROGRESS: 'download-progress',
+    GET_STREAM_CACHE_SIZE: 'get-stream-cache-size',
+    CLEAR_STREAM_CACHE: 'clear-stream-cache',
     CONTROLLER_SET_ENABLED: 'controller-set-enabled',
     CONTROLLER_GET_CONNECTED: 'controller-get-connected',
     CONTROLLER_EVENT: 'controller-event',

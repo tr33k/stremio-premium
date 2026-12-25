@@ -3,6 +3,7 @@
 // of our row, so nothing above has to shrink or scroll.
 import { PlayerEnhancementPrefs, SubtitleStyle } from "../../../interfaces/PlayerEnhancements";
 import { mpvPlayerAPI } from "../../api/mpvPlayer";
+import { evalWithin } from "../stremioCore";
 import { isPlayerRoute } from "./playerPage";
 
 const STYLE_ID = "enhanced-menu-extras-styles";
@@ -11,15 +12,33 @@ const SUB_MENU = '[class*="subtitles-menu-container-"]';
 const AUDIO_MENU = '[class*="audio-menu-"]';
 // styles are for add-on subtitles, Stremio draws those as html. the ones inside the video
 // are drawn by mpv and stay as they are
-const HTML_SUBS = '[class*="video-container"] div[style*="pointer-events: none"][style*="text-align: center"] > div > *';
+const SUBS_LAYER = '[class*="video-container"] div[style*="pointer-events: none"][style*="text-align: center"]';
+const HTML_SUBS = `${SUBS_LAYER} > div > *`;
+
+// Looks like the subtitles inside the video. Color, outline, bold, size and position come from
+// Stremio's subtitle settings, for both. mpv draws no background, so there's none here either
+// (the settings can easily end up with a solid one, a black box).
+// The numbers are mpv's defaults (size 38, outline 1.65, margin 34) relative to the text, so
+// they hold for every size and window.
+const DEFAULT_CSS = `
+    zoom: 0.773;
+    font-family: Arial, sans-serif !important;
+    line-height: 1.117 !important;
+    padding: 0 !important;
+    background-color: transparent !important;
+    text-shadow: none !important;
+    -webkit-text-stroke: 0.12em var(--eme-outline, #000);
+    paint-order: stroke fill;
+`;
 
 const STYLES: Array<{ id: SubtitleStyle; label: string; css: string }> = [
-    { id: "classic", label: "Classic", css: "" }, // whatever is set in Stremio's settings
-    { id: "yellow", label: "Yellow", css: "color: #ffe14d !important;" },
+    { id: "default", label: "Default", css: DEFAULT_CSS },
+    { id: "soft", label: "Classic", css: "" }, // as Stremio's web player draws them
+    { id: "yellow", label: "Yellow", css: "color: #ffe14d !important; background-color: transparent !important;" },
     { id: "boxed", label: "Boxed", css: "color: #fff !important; background-color: rgba(0, 0, 0, 0.75) !important; text-shadow: none !important;" },
 ];
 
-let subStyle: SubtitleStyle = "classic";
+let subStyle: SubtitleStyle = "default";
 let nightMode = false;
 let observer: MutationObserver | null = null;
 let initialized = false;
@@ -93,18 +112,33 @@ function addStyles(): void {
 }
 
 function applyHtmlSubtitleStyle(): void {
-    const css = STYLES.find((s) => s.id === subStyle)?.css;
+    const css = STYLES.find((s) => s.id === subStyle)?.css ?? "";
     let style = document.getElementById(SUB_CSS_ID);
-    if (!css) {
-        style?.remove();
-        return;
-    }
     if (!style) {
         style = document.createElement("style");
         style.id = SUB_CSS_ID;
         document.head.appendChild(style);
     }
-    style.textContent = `${HTML_SUBS} { ${css} }`;
+    // Stremio's page has a fixed font size on everything, that makes words in italics tiny
+    style.textContent = `${HTML_SUBS} { ${css} } ${HTML_SUBS} * { font-size: inherit !important; }`;
+    if (subStyle !== "default") return;
+    // It also has overflow: hidden on everything, that would cut the lines off when they move
+    // up. Only the ones at the bottom get mpv's margin.
+    style.textContent += `
+        ${SUBS_LAYER} > div, ${HTML_SUBS}, ${HTML_SUBS} * { overflow: visible !important; }
+        ${HTML_SUBS} * { line-height: inherit !important; }
+        ${SUBS_LAYER} > div[style*="bottom"] > * { position: relative; bottom: 0.95em; }
+    `;
+    void readOutlineColor();
+}
+
+// mpv uses the outline from Stremio's settings, so do the same
+async function readOutlineColor(): Promise<void> {
+    if (!isPlayerRoute()) return;
+    const color = await evalWithin<string | null>(
+        'core.getState("ctx").then(c => c?.profile?.settings?.subtitlesOutlineColor ?? null)'
+    ).catch(() => null);
+    if (color && CSS.supports("color", color)) document.documentElement.style.setProperty("--eme-outline", color);
 }
 
 // click, Enter and Space. the keys must not reach the player, Space would pause
@@ -196,6 +230,7 @@ function syncObserver(): void {
     });
     observer.observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
     addRows();
+    if (subStyle === "default") void readOutlineColor(); // could have been changed since
 }
 
 export function setMenuExtrasState(prefs: PlayerEnhancementPrefs): void {

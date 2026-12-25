@@ -24,7 +24,7 @@ Everything Stremio already does works as usual.
 
 ### New in this fork
 
-**Skip intro, recap and credits.** Timings come from the file's own chapters, [TheIntroDB](https://theintrodb.org) and, for anime, [AniSkip](https://aniskip.com), then get lined up with the chapters in your copy of the episode. Skip with one click or automatically, or close the prompt with × to keep watching. The button fills up as the intro plays.
+**Skip intro, recap and credits.** Times come from the file's own chapters and three free databases, [IntroDB](https://introdb.app), [TheIntroDB](https://theintrodb.org) and [SkipDB](https://skipdb.tv), plus [AniSkip](https://github.com/aniskip) for anime. It goes with what most of them agree on and lines that up with the chapters in your copy of the episode. Skip with one click or automatically, or close the prompt with × to keep watching. The button fills up as the intro plays. Nothing is scanned while you watch, so it doesn't slow the player down.
 
 **Media info from the video itself.** Resolution, codec, bit depth, frame rate, HDR10 / HDR10+ / Dolby Vision and audio, including Atmos, DTS-HD MA and DTS:X, come from what mpv is decoding. A wrong release name doesn't show wrong info.
 
@@ -36,13 +36,15 @@ Everything Stremio already does works as usual.
 
 **Live stream stats.** Peers, download speed, downloaded amount, clock and end time sit in the player bar and follow the player controls.
 
-**Subtitle styles.** Classic, Yellow or Boxed, picked in the player's subtitles menu. For add-on subtitles only, embedded ones keep their own look.
+**Subtitle styles.** Default, Classic, Yellow or Boxed, picked in the player's subtitles menu. Default looks like embedded subtitles and follows your text color, outline, bold, size and position from Stremio's settings. Styles are for add-on subtitles only.
 
 **Night mode.** A switch in the audio menu that evens out loud and quiet parts, for watching at low volume.
 
 **Maturity ratings.** Age rating and content descriptors appear as a title starts, sourced from IMDb parental guidance and Wikidata, and for anime from Kitsu when IMDb has nothing.
 
-**No Stremio Service needed.** The streaming server and ffmpeg are downloaded and run by the app itself.
+**Clear Cache.** Settings > Player shows how much space the torrents you streamed take up and deletes them.
+
+**No Stremio Service needed.** The app downloads and runs the streaming server and FFmpeg itself.
 
 ### From Stremio Enhanced
 
@@ -92,7 +94,29 @@ Download version 1.0.1 for your platform, or browse every file on the [release p
 | **Linux** (x64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-amd64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x86_64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x64.tar.gz) |
 | **Linux** (ARM64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.tar.gz) |
 
-The streaming server is set up automatically on first launch, using FFmpeg if it's already installed. Uninstalling removes everything the app stored, including your sign-in.
+**Which file?** Take the installer on Windows and macOS. Portable runs without installing. On Linux, use the .deb on Ubuntu and Debian and the AppImage on anything else.
+
+**Linux versions.** Ubuntu 24.04, Debian 13, Fedora 39 or newer. mpv comes with the app, you don't have to install it.
+
+**Security warning.** The app isn't code-signed, so Windows and macOS may warn you the first time. On Windows, choose **More info > Run anyway**. On macOS, allow it under **System Settings > Privacy & Security**. Only do this for files from the release page above.
+
+**First launch.** The app downloads the streaming server, and FFmpeg if you don't have it yet. This happens once and needs an internet connection.
+
+**Updating.** Update from the app's settings, or install the new version over the old one. Your sign-in and settings are kept. The app downloads the Windows installer, the macOS disk image or the AppImage, so if you use the portable version, the .deb or the .tar.gz, get the new file from the release page.
+
+**Uninstalling.** On Windows this removes everything the app stored, including your sign-in. On macOS and Linux, delete the data folder yourself: `~/Library/Application Support/stremio-premium` or `~/.config/stremio-premium`.
+
+## Good to know
+
+**Why is there no skip button on some episodes?** Either nobody has added times for that episode yet, or the databases disagree and the chapters in your file don't settle it. The app then shows no button instead of one in the wrong place.
+
+**Why is the skip time slightly off?** The times are added by viewers and may be for another cut of the episode. Chapters in your file make them more accurate.
+
+**Do subtitle styles work on every subtitle?** No, only on add-on subtitles. Embedded ones follow the subtitle settings in Stremio instead, such as size, color and outline. Picture-based ones (PGS) can't be restyled.
+
+**Does it include movies or shows?** No. It plays what your own Stremio account and add-ons provide.
+
+**Does it unlock Stremio's paid features?** No.
 
 ## Build
 
@@ -116,6 +140,8 @@ Issues and pull requests are welcome. Start with the [contributing guide](.githu
 Built on [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhanced), created by [@REVENGE977](https://github.com/REVENGE977). Additional enhancements by [@tr33k](https://github.com/tr33k).
 
 Powered by [Stremio Web](https://github.com/Stremio/stremio-web), [mpv](https://mpv.io) and [Electron](https://www.electronjs.org).
+
+Skip times by [IntroDB](https://introdb.app), [TheIntroDB](https://theintrodb.org), [AniSkip](https://github.com/aniskip) and [SkipDB](https://skipdb.tv), whose data is available under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 
 ## License
 

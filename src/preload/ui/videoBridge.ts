@@ -256,6 +256,9 @@ export function setupVideoBridge(): HTMLVideoElement {
             const [action, payload] = msg.args;
 
             if (action === 'mpv-prop-change' && payload) {
+                // Stremio can swap the player container while it loads, and our video goes with it
+                if (!bridgeHost?.isConnected) mountBridgeHost();
+
                 const { name, data } = payload;
                 if (name === 'time-pos') {
                     const next = Number(data);

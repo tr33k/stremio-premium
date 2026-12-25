@@ -18,6 +18,7 @@ import { setShaderControlsState, syncShaderSettingsUI } from "../player/shaderCo
 import { SUBTITLE_SIZE_STEP_PRESETS, setSubtitleSizeStepState } from "../player/subtitleSizeControl";
 import { buildControllerCategoryContent } from "./controllerSettings";
 import { buildUpdatesCategoryContent } from "./updatesSettings";
+import { createClearCacheRow, refreshCacheSize } from "./clearCache";
 import { settingsSearch } from "./settingsSearch";
 
 const logger = getLogger("SettingsBuilder");
@@ -131,6 +132,9 @@ function buildPlayerCategoryContent(category: HTMLElement): void {
         category.appendChild(createSub(group.title));
         for (const toggle of group.toggles) category.appendChild(createToggleRow(toggle));
     }
+
+    category.appendChild(createSub("Storage"));
+    category.appendChild(createClearCacheRow());
 
     if (!isEmbeddedMpvEnabled()) {
         const note = document.createElement("div");
@@ -616,6 +620,7 @@ export const settingsBuilder = {
         };
 
         if (applyRouteState()) {
+            if (location.hash.endsWith("/player")) refreshCacheSize();
             // again after React re-renders, it likes to re-highlight its first item
             requestAnimationFrame(() => {
                 applyRouteState();

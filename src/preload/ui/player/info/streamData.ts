@@ -33,6 +33,7 @@ export const EMPTY_NET: NetInfo = Object.freeze({ peers: null, speed: null, size
 interface CoreStream {
     infoHash?: string;
     fileIdx?: number;
+    announce?: string[]; // "tracker:udp://...", "dht:<hash>"
     name?: string;
     title?: string;
     description?: string;
@@ -73,6 +74,8 @@ export async function readStreamInfo(): Promise<StreamInfo | null> {
     const id = meta.id && /^tt\d+$/.test(meta.id) ? meta.id : "";
     const infoHash = stream.infoHash ? stream.infoHash.toLowerCase() : null;
     const fileIdx = typeof stream.fileIdx === "number" ? stream.fileIdx : null;
+    // whoever asks for a torrent first decides where the server looks for peers
+    const trackers = (stream.announce ?? []).map((source, i) => `${i ? "&" : "?"}tr=${encodeURIComponent(source)}`).join("");
 
     return {
         title: meta.name || state.title || "",
@@ -85,7 +88,7 @@ export async function readStreamInfo(): Promise<StreamInfo | null> {
         fileIdx,
         mediaText: [stream.behaviorHints?.filename, text, urlFileName(stream.url)].filter(Boolean).join("\n"),
         mediaUrl: infoHash && fileIdx !== null && fileIdx >= 0
-            ? `${URLS.STREAMING_SERVER}/${infoHash}/${fileIdx}`
+            ? `${URLS.STREAMING_SERVER}/${infoHash}/${fileIdx}${trackers}`
             : stream.url && /^https?:/i.test(stream.url) ? stream.url : "",
     };
 }

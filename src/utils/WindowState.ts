@@ -60,12 +60,18 @@ export class WindowStateManager {
 			if (!window.isMinimized() && !window.isMaximized() && !fullScreen) {
 				this.state.x = bounds.x;
 				this.state.y = bounds.y;
-				this.state.width = bounds.width;
-				this.state.height = bounds.height;
+				// the window is created with useContentSize, so save the size without the frame.
+				// With it, the window grows by the frame on every start
+				const content = window.getContentBounds();
+				this.state.width = content.width;
+				this.state.height = content.height;
 			}
 			
-			this.state.isMaximized = window.isMaximized();
-			this.state.isFullScreen = process.platform === "darwin" ? false : fullScreen;
+			// minimized windows don't count as maximized, keep what it was before
+			if (!window.isMinimized()) {
+				this.state.isMaximized = window.isMaximized();
+				this.state.isFullScreen = process.platform === "darwin" ? false : fullScreen;
+			}
 		};
 		
 		const triggerSave = () => {

@@ -1,6 +1,6 @@
 import { fork, execSync } from "child_process";
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, chmodSync, unlinkSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
-import { delimiter, isAbsolute, join } from "path";
+import { basename, delimiter, isAbsolute, join } from "path";
 import { getLogger } from "./logger";
 import Properties from "../core/Properties";
 import https from "https";
@@ -13,6 +13,13 @@ export interface SetupProgress {
     label: string;
     percent: number | null;
 }
+
+// the update check runs before the server starts, so it can't hold things up for long
+const VERSION_CHECK_TIMEOUT_MS = 5000;
+// give up on a download when nothing arrives for this long
+const DOWNLOAD_STALL_MS = 30_000;
+// the server writes a lot, start a new log once it's this big
+const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
 class StreamingServer {
     private static logger = getLogger("StreamingServer");
@@ -111,9 +118,10 @@ class StreamingServer {
     private static async downloadFile(url: string, dest: string, label = ""): Promise<void> {
         return new Promise((resolve, reject) => {
             const file = createWriteStream(dest);
+            file.on("error", reject);
 
             const request = (downloadUrl: string) => {
-                https.get(downloadUrl, { headers: { "User-Agent": "Stremio-Premium" } }, (res) => {
+                const req = https.get(downloadUrl, { headers: { "User-Agent": "Stremio-Premium" } }, (res) => {
                     // github release links redirect
                     if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                         const redirectUrl = new URL(res.headers.location, downloadUrl).toString();
@@ -151,6 +159,7 @@ class StreamingServer {
                     file.close();
                     reject(err);
                 });
+                req.setTimeout(DOWNLOAD_STALL_MS, () => req.destroy(new Error("Download timed out")));
             };
 
             request(url);
@@ -219,20 +228,11 @@ class StreamingServer {
                         .on('error', reject);
                 });
                 
-                const extDir = join(this.streamingServerDir, "ffmpeg-master-latest-win64-gpl");
-                const ffmpegSource = join(extDir, "bin", "ffmpeg.exe");
-                const ffprobeSource = join(extDir, "bin", "ffprobe.exe");
-                
-                if (fs.existsSync(ffmpegSource)) {
-                    fs.renameSync(ffmpegSource, join(this.streamingServerDir, "ffmpeg.exe"));
-                }
-                if (fs.existsSync(ffprobeSource)) {
-                    fs.renameSync(ffprobeSource, join(this.streamingServerDir, "ffprobe.exe"));
-                }
-                
-                if (fs.existsSync(extDir)) {
-                    fs.rmSync(extDir, { recursive: true, force: true });
-                }
+                // the folder in the zip is named like the zip, which differs for x64 and arm64
+                const extDir = join(this.streamingServerDir, basename(archiveUrl, ".zip"));
+                fs.renameSync(join(extDir, "bin", "ffmpeg.exe"), ffmpegPath);
+                fs.renameSync(join(extDir, "bin", "ffprobe.exe"), ffprobePath);
+                fs.rmSync(extDir, { recursive: true, force: true });
 
                 unlinkSync(archivePath);
                 return true;
@@ -321,10 +321,11 @@ class StreamingServer {
         return true;
     }
 
-    private static async fetchText(url: string): Promise<string> {
+    private static async fetchText(url: string, timeoutMs: number): Promise<string> {
+        const signal = AbortSignal.timeout(timeoutMs);
         return new Promise((resolve, reject) => {
             const request = (fetchUrl: string) => {
-                https.get(fetchUrl, { headers: { "User-Agent": "Stremio-Enhanced" } }, (res) => {
+                https.get(fetchUrl, { headers: { "User-Agent": "Stremio-Enhanced" }, signal }, (res) => {
                     if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                         request(new URL(res.headers.location, fetchUrl).toString());
                         return;
@@ -336,6 +337,7 @@ class StreamingServer {
                     let data = '';
                     res.on('data', chunk => data += chunk);
                     res.on('end', () => resolve(data));
+                    res.on('error', reject);
                 }).on("error", err => reject(err));
             };
             request(url);
@@ -345,7 +347,7 @@ class StreamingServer {
     // server.js version Stremio Service ships right now (from its Cargo.toml). null if offline
     private static async latestServerVersion(): Promise<string | null> {
         try {
-            const toml = await this.fetchText("https://raw.githubusercontent.com/Stremio/stremio-service/refs/heads/master/Cargo.toml");
+            const toml = await this.fetchText("https://raw.githubusercontent.com/Stremio/stremio-service/refs/heads/master/Cargo.toml", VERSION_CHECK_TIMEOUT_MS);
             const match = /\[package\.metadata\.server\][\s\S]*?version\s*=\s*"(v?\d+\.\d+\.\d+)"/.exec(toml);
             return match ? match[1] : null;
         } catch (error) {
@@ -526,7 +528,8 @@ class StreamingServer {
         this.logger.info(`Using FFmpeg: ${ffmpegPath}`);
         this.logger.info(`Using FFprobe: ${ffprobePath}`);
 
-        const logStream = createWriteStream(this.logFilePath, { flags: "a" });
+        const logSize = statSync(this.logFilePath, { throwIfNoEntry: false })?.size ?? 0;
+        const logStream = createWriteStream(this.logFilePath, { flags: logSize > MAX_LOG_BYTES ? "w" : "a" });
 
         {
             const serverEnv: NodeJS.ProcessEnv = {
