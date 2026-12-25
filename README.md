@@ -64,16 +64,16 @@ Torrents you stream are saved on your disk while you watch. Under Settings > Pla
 
 ## Install
 
-Download version 1.0.1 for your platform, or browse every file on the [release page](https://github.com/tr33k/stremio-premium/releases/latest).
+Download version 1.0.2 for your platform, or browse every file on the [release page](https://github.com/tr33k/stremio-premium/releases/latest).
 
 | Platform | Download |
 | --- | --- |
-| **Windows** (x64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-x64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-x64-Portable.exe) |
-| **Windows** (ARM64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-arm64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-win-arm64-Portable.exe) |
-| **macOS** (Apple Silicon) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-arm64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-arm64.dmg) |
-| **macOS** (Intel) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-x64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-mac-x64.dmg) |
-| **Linux** (x64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-amd64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x86_64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-x64.tar.gz) |
-| **Linux** (ARM64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.1/Stremio-Premium-1.0.1-linux-arm64.tar.gz) |
+| **Windows** (x64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-win-x64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-win-x64-Portable.exe) |
+| **Windows** (ARM64) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-win-arm64-Setup.exe) · [Portable](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-win-arm64-Portable.exe) |
+| **macOS** (Apple Silicon) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-mac-arm64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-mac-arm64.dmg) |
+| **macOS** (Intel) | [Installer](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-mac-x64-Installer.pkg) · [Disk image](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-mac-x64.dmg) |
+| **Linux** (x64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-linux-amd64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-linux-x86_64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-linux-x64.tar.gz) |
+| **Linux** (ARM64) | [.deb](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-linux-arm64.deb) · [AppImage](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-linux-arm64.AppImage) · [.tar.gz](https://github.com/tr33k/stremio-premium/releases/download/v1.0.2/Stremio-Premium-1.0.2-linux-arm64.tar.gz) |
 
 On Windows and macOS, take the installer. The portable version runs without installing. On Linux, use the .deb on Ubuntu and Debian and the AppImage on anything else. You need at least Ubuntu 24.04, Debian 13 or Fedora 39.
 
