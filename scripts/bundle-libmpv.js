@@ -480,8 +480,8 @@ function bundleMac(arch, force) {
 	log(`Bundled ${copied.size} macOS dylibs into ${outDir}`);
 }
 
-// Libraries that must stay provided by the host Linux OS (glibc, C++ runtime, GPU/DRM/VAAPI, display, audio)
-const LINUX_EXCLUDE_PREFIXES = [
+// Always the system's own: glibc, the C++ runtime, GPU drivers and what they load
+const LINUX_SYSTEM_PREFIXES = [
 	'ld-linux',
 	'linux-vdso',
 	'libc.so',
@@ -498,19 +498,29 @@ const LINUX_EXCLUDE_PREFIXES = [
 	'libgcc_s.so',
 	'libstdc++.so',
 	'libatomic.so',
-	'libgomp.so',
-	// Graphics, GPU drivers, DRM, VAAPI, VDPAU, Vulkan, Wayland, X11
 	'libGL',
 	'libEGL',
 	'libGLES',
 	'libOpenGL',
 	'libgbm.so',
 	'libdrm',
+	'libvulkan',
+	'libX11',
+	'libxcb.so',
+	'libdbus',
+	'libsystemd',
+	'libudev',
+	'libselinux.so',
+];
+
+// The system's own when it has them, they fit its drivers and sound server. Not every system
+// does (a plain Ubuntu desktop has no libjack, libsndio or libvdpau) and libmpv doesn't load
+// without them, so a copy goes into fallback/. LibmpvResolver.ts picks the missing ones.
+const LINUX_FALLBACK_PREFIXES = [
+	'libgomp.so',
 	'libva',
 	'libvdpau',
-	'libvulkan',
 	'libwayland',
-	'libX11',
 	'libXext',
 	'libXrandr',
 	'libXss',
@@ -527,17 +537,12 @@ const LINUX_EXCLUDE_PREFIXES = [
 	'libXdmcp',
 	'libxcb',
 	'libxkbcommon',
-	// Audio & system daemons
 	'libasound',
 	'libpulse',
 	'libpipewire',
 	'libjack',
 	'libsndio',
-	'libdbus',
-	'libsystemd',
-	'libudev',
 	'libcap.so',
-	// Core system libraries
 	'libz.so',
 	'libexpat.so',
 	'libfontconfig.so',
@@ -550,7 +555,6 @@ const LINUX_EXCLUDE_PREFIXES = [
 	'libgmodule-2.0.so',
 	'libmount.so',
 	'libblkid.so',
-	'libselinux.so',
 	'libpcre',
 	'libffi.so',
 	'libuuid.so',
@@ -577,9 +581,7 @@ const LINUX_EXCLUDE_PREFIXES = [
 	'libkeyutils.so',
 ];
 
-function isLinuxExcludedLib(soname) {
-	return LINUX_EXCLUDE_PREFIXES.some((prefix) => soname.startsWith(prefix));
-}
+const startsWithAny = (soname, prefixes) => prefixes.some((prefix) => soname.startsWith(prefix));
 
 function findLinuxLibmpv(arch) {
 	const override = libmpvOverride(['.so', '.so.2']);
@@ -619,6 +621,7 @@ function parseLdd(filePath) {
 	const out = execFileSync(tool('ldd'), [filePath], { encoding: 'utf8' });
 	const deps = [];
 	for (const line of out.split('\n')) {
+		if (line.includes('not found')) throw new Error(`${filePath} needs a library that isn't installed: ${line.trim()}`);
 		const m = line.match(/^\s*(\S+)\s*=>\s*(\S+)\s*\(0x/);
 		if (m) {
 			deps.push({ soname: m[1], resolvedPath: m[2] });
@@ -650,19 +653,20 @@ function bundleLinux(arch, force) {
 
 	log(`Bundling Linux libmpv (${arch}) from ${sourceLib}...`);
 	cleanDir(outDir);
+	ensureDir(path.join(outDir, 'fallback'));
 
-	const copied = new Set();
+	const copied = new Map(); // name -> where it went
 	const queue = [];
 
 	function enqueueSo(srcPath, soname) {
 		if (copied.has(soname)) return;
 		const realSrc = fs.realpathSync(srcPath);
-		const destPath = path.join(outDir, soname);
+		const destPath = path.join(outDir, startsWithAny(soname, LINUX_FALLBACK_PREFIXES) ? 'fallback' : '', soname);
 		fs.copyFileSync(realSrc, destPath);
 		// same as above, copies need to be writable
 		fs.chmodSync(destPath, fs.statSync(destPath).mode | 0o200);
-		copied.add(soname);
-		queue.push({ soname, destPath, realSrc });
+		copied.set(soname, destPath);
+		queue.push({ realSrc });
 	}
 
 	enqueueSo(sourceLib, 'libmpv.so.2');
@@ -671,15 +675,14 @@ function bundleLinux(arch, force) {
 		const { realSrc } = queue.shift();
 		const deps = parseLdd(realSrc);
 		for (const { soname, resolvedPath } of deps) {
-			if (isLinuxExcludedLib(soname)) continue;
+			if (startsWithAny(soname, LINUX_SYSTEM_PREFIXES)) continue;
 			if (!fs.existsSync(resolvedPath)) continue;
 			enqueueSo(resolvedPath, soname);
 		}
 	}
 
 	// Set RUNPATH to $ORIGIN on every bundled .so so dlopen resolves bundled deps locally
-	for (const soname of copied) {
-		const destPath = path.join(outDir, soname);
+	for (const destPath of copied.values()) {
 		execFileSync(tool('patchelf'), ['--set-rpath', '$ORIGIN', destPath]);
 	}
 

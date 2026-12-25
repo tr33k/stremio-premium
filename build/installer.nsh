@@ -65,6 +65,11 @@
       StrCpy $OptDesktop ${BST_CHECKED}
       StrCpy $OptStartMenu ${BST_CHECKED}
       StrCpy $OptStartup ${BST_UNCHECKED}
+      ; keep it on when updating
+      ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Stremio Premium"
+      ${If} $0 != ""
+        StrCpy $OptStartup ${BST_CHECKED}
+      ${EndIf}
     ${EndIf}
 
     !insertmacro MUI_HEADER_TEXT "Select Additional Tasks" "Which additional tasks should be performed?"
@@ -221,6 +226,11 @@
     DetailPrint "Removing the streaming server cache and update cache"
     RMDir /r "$LOCALAPPDATA\stremio-premium-updater"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Stremio Premium"
+    ; stremio:// links, only if they still open this copy
+    ReadRegStr $R1 HKCU "Software\Classes\stremio\shell\open\command" ""
+    ${If} $R1 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+      DeleteRegKey HKCU "Software\Classes\stremio"
+    ${EndIf}
     ${If} $installMode == "all"
       SetShellVarContext all
     ${EndIf}

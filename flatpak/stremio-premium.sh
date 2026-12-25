@@ -4,10 +4,6 @@ set -euo pipefail
 export CHROME_DESKTOP="io.github.tr33k.stremio-premium.desktop"
 export APP_PATH="${XDG_DATA_HOME:-$HOME/.local/share}/stremio-server"
 
-if [[ -f "/app/stremio-premium/resources/libmpv/libmpv.so.2" ]]; then
-    export ELECTRON_LIBMPV_PATH="/app/stremio-premium/resources/libmpv/libmpv.so.2"
-fi
-
 # Bridge Discord Flatpak IPC sockets for Discord Rich Presence
 if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
     for i in {0..9}; do
