@@ -8,6 +8,8 @@ separate-locales: false
 command: stremio-premium
 
 finish-args:
+  # --device=input (controllers) needs it
+  - --require-version=1.16.0
   - --share=ipc
   - --share=network
   - --socket=wayland
