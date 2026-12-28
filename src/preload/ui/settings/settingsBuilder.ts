@@ -19,6 +19,7 @@ import { SUBTITLE_SIZE_STEP_PRESETS, setSubtitleSizeStepState } from "../player/
 import { buildControllerCategoryContent } from "./controllerSettings";
 import { buildUpdatesCategoryContent } from "./updatesSettings";
 import { createClearCacheRow, refreshCacheSize } from "./clearCache";
+import { buildDownloadsCategoryContent, refreshDownloadManager } from "./downloadManager";
 import { settingsSearch } from "./settingsSearch";
 
 const logger = getLogger("SettingsBuilder");
@@ -620,7 +621,12 @@ export const settingsBuilder = {
         };
 
         if (applyRouteState()) {
-            if (location.hash.endsWith("/player")) refreshCacheSize();
+            const current = document.getElementById("enhanced")?.getAttribute("data-show");
+            if (location.hash.endsWith("/player")) {
+                refreshCacheSize();
+            } else if (current === "downloads") {
+                void refreshDownloadManager();
+            }
             // again after React re-renders, it likes to re-highlight its first item
             requestAnimationFrame(() => {
                 applyRouteState();
@@ -678,6 +684,8 @@ export const settingsBuilder = {
                 category.appendChild(marketplaceContent);
             } else if (key === "player") {
                 buildPlayerCategoryContent(category);
+            } else if (key === "downloads") {
+                buildDownloadsCategoryContent(category);
             } else if (key === "controller") {
                 buildControllerCategoryContent(category);
             } else if (key === "updates") {

@@ -29,6 +29,16 @@ Click the button to skip, or × to keep watching. There's a setting to skip intr
 
 ![Skip credits button in the player, with the credits marked on the seek bar](./images/screenshots/skip-button.jpg)
 
+### Stream list
+
+Streams are shown as cards, with quality and HDR on top and size, codec, audio, seeders and languages below. You can switch back to the normal look in Settings > Player.
+
+Pick a quality above the list. The button next to it has the filters for size, HDR and codec, and sorts by seeders or size. The filters go by what the add-on wrote about each stream, so one that does not mention its size or codec is hidden when you filter by that.
+
+### Downloads
+
+The button next to play saves the video to your computer. Press it again to pause or continue, or to show the file when it is done. The x next to it stops the download, and the bin deletes a finished one. Unfinished downloads continue the next time you start the app. When you play a downloaded stream, the saved file is used. Everything you download is on the home page, below Continue Watching. You can pause, continue and delete it there too. Downloads in the sidebar lists it all with speed, time left and size, and has the download folder. You can play a video from there, even while it is still downloading. You can search and sort the list, and select several videos to delete them together. Live streams and YouTube videos cannot be downloaded.
+
 ### Player info
 
 - Resolution, codec, frame rate, HDR format and audio format. This is read from the video that's playing, not from the release name.

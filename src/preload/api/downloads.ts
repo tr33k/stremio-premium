@@ -30,14 +30,21 @@ export const downloadsAPI = {
     getDownloaded: (metaId: string): Promise<LibraryItem[]> => {
         return ipcRenderer.invoke(IPC_CHANNELS.GET_DOWNLOADED, metaId);
     },
-    deleteDownloaded: (videoId: string): Promise<boolean> => {
-        return ipcRenderer.invoke(IPC_CHANNELS.DELETE_DOWNLOADED, videoId);
+    getSavedStreams: (): Promise<{ streamId: string; path: string }[]> => {
+        return ipcRenderer.invoke(IPC_CHANNELS.GET_SAVED_STREAMS);
+    },
+    deleteDownloaded: (videoId: string, version?: string): Promise<boolean> => {
+        return ipcRenderer.invoke(IPC_CHANNELS.DELETE_DOWNLOADED, videoId, version);
     },
     getLibraryServerUrl: (): Promise<string> => {
         return ipcRenderer.invoke(IPC_CHANNELS.GET_LIBRARY_SERVER_URL);
     },
     chooseDownloadFolder: (current?: string | null): Promise<string | null> => {
         return ipcRenderer.invoke(IPC_CHANNELS.CHOOSE_DOWNLOAD_FOLDER, current);
+    },
+    // retryDownload continues it
+    pauseDownload: (id: string): Promise<boolean> => {
+        return ipcRenderer.invoke(IPC_CHANNELS.PAUSE_DOWNLOAD, id);
     },
     cancelDownload: (id: string): Promise<boolean> => {
         return ipcRenderer.invoke(IPC_CHANNELS.CANCEL_DOWNLOAD, id);

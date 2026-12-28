@@ -8,6 +8,7 @@ import { IPC_CHANNELS } from '../constants';
 import { systemTool } from '../utils/systemTool';
 import { app, ipcMain, BrowserWindow, shell } from 'electron';
 import { VALID_EXTERNAL_PLAYERS, type ExternalPlayer } from '../interfaces/ExternalPlayerTypes';
+import DownloadLibrary from '../utils/DownloadLibrary';
 
 const logger = getLogger("ExternalPlayerController");
 
@@ -407,6 +408,7 @@ export const externalPlayerController = {
                     return { success: false, error: `Invalid player: ${player}` };
                 }
 
+                streamUrl = DownloadLibrary.localUrl(streamUrl) ?? streamUrl;
                 const launchPlayer = player as LaunchablePlayer;
                 const rawPlayerPath = customPath || findPlayerPath(launchPlayer);
                 const playerPath = rawPlayerPath ? resolveExecutablePath(rawPlayerPath) : null;

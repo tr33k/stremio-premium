@@ -92,6 +92,10 @@ export const STORAGE_KEYS = {
     AUTO_SKIP_SEGMENTS: 'enhanced_auto_skip_segments',
     PLAYER_INFO_OVERLAY: 'enhanced_player_info_overlay',
     MATURITY_NOTICE: 'enhanced_maturity_notice',
+    STREAM_FILTER: 'enhanced_stream_filter',
+    STREAM_CARDS: 'enhanced_stream_cards',
+    DOWNLOAD_SORT: 'enhanced_download_sort',
+    DOWNLOAD_FOLDER: 'enhanced_download_folder',
 } as const;
 
 /** Maps a player name to its custom-path storage key. */
@@ -137,10 +141,12 @@ export const IPC_CHANNELS = {
     IMPORT_DOWNLOADED: 'import-downloaded',
     GET_DISK_SPACE: 'get-disk-space',
     CANCEL_DOWNLOAD: 'cancel-download',
+    PAUSE_DOWNLOAD: 'pause-download',
     SHOW_DOWNLOAD: 'show-download',
     GET_DOWNLOADS_PATH: 'get-downloads-path',
     CHOOSE_DOWNLOAD_FOLDER: 'choose-download-folder',
     GET_DOWNLOADED: 'get-downloaded',
+    GET_SAVED_STREAMS: 'get-saved-streams',
     DELETE_DOWNLOADED: 'delete-downloaded',
     GET_LIBRARY_SERVER_URL: 'get-library-server-url',
     DOWNLOAD_PROGRESS: 'download-progress',

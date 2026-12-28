@@ -33,6 +33,9 @@ import { setupChapterMarkers, setChapterMarkersEnabledState } from "./ui/player/
 import { setupSkipSegments } from "./ui/player/skipSegments";
 import { setupPlayerInfoOverlay } from "./ui/player/info/playerInfoOverlay";
 import { setupMaturityNotice } from "./ui/player/maturityNotice";
+import { setupStreamFilter } from "./ui/streams/streamFilter";
+import { setupDownloadedRow } from "./ui/downloadedRow";
+import { setupDownloadsNav } from "./ui/downloadsNav";
 import { setupHideToTray, setupSwitchAria } from "./ui/hideToTray";
 import { setupShaderControls, setShaderControlsState } from "./ui/player/shaderControls";
 import { setupStatsOverlay } from "./ui/player/statsOverlay";
@@ -147,6 +150,9 @@ window.addEventListener("load", () => {
     setupSkipSegments();
     setupPlayerInfoOverlay();
     setupMaturityNotice();
+    setupStreamFilter();
+    setupDownloadedRow();
+    setupDownloadsNav();
     // kids lock was removed, drop what it left behind
     for (const key of ["enhanced_kids_profiles", "enhanced_kids_ratings", "enhanced_kids_active_last"]) localStorage.removeItem(key);
     setupHideToTray();

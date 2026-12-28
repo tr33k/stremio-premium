@@ -1,6 +1,7 @@
 import { app, ipcMain, BrowserWindow, dialog, shell } from "electron";
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from "fs";
-import { dirname, join, resolve, sep, extname } from "path";
+import { WriteStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from "fs";
+import { once } from "events";
+import { basename, dirname, join, resolve, sep, extname } from "path";
 import { homedir } from "os";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
@@ -10,7 +11,7 @@ import DownloadLibrary, { DownloadMeta } from "../utils/DownloadLibrary";
 
 const logger = getLogger("DownloadController");
 
-type DownloadState = "queued" | "preparing" | "progressing" | "completed" | "failed" | "cancelled";
+type DownloadState = "queued" | "preparing" | "progressing" | "paused" | "completed" | "failed" | "cancelled";
 
 // a download as the plugin sends it. torrents go through the streaming server
 export interface DownloadSource {
@@ -19,6 +20,7 @@ export interface DownloadSource {
     fileIdx?: number | null;
     sources?: string[] | null;
     filename?: string | null;
+    headers?: Record<string, string> | null; // some hosts only answer with these
 }
 
 export interface DownloadRequest {
@@ -38,6 +40,7 @@ interface DownloadJob extends DownloadRequest {
     error?: string;
     url?: string | null;         // resolved http URL
     target?: string | null;      // resolved file path, with extension
+    file?: string;               // what it's called in the torrent
 }
 
 export interface DownloadProgress {
@@ -47,9 +50,11 @@ export interface DownloadProgress {
     received: number;
     total: number | null;
     path: string | null;
+    file: string | null;         // the original file name when it's known
     error?: string;
     metaId: string | null;
     season: number | null;
+    meta: DownloadMeta | null;
 }
 
 const PROGRESS_INTERVAL_MS = 500;
@@ -61,6 +66,7 @@ const VIDEO_EXT = /\.(mkv|mp4|avi|webm|mov|m4v|ts|wmv|flv)$/i;
 const jobs = new Map<string, DownloadJob>();
 const controllers = new Map<string, AbortController>();
 let running = 0;
+let quitting = false;
 // files written this session. showDownload only reveals these (or library entries)
 const savedFiles = new Set<string>();
 
@@ -86,7 +92,8 @@ function sanitizeSegment(segment: string): string {
         .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
         .replace(/^\.+/, "_")
         .trim()
-        .slice(0, 180) || "_";
+        .slice(0, 180)
+        .replace(/[. ]+$/, "") || "_"; // Windows can't open a folder that ends with a dot
 }
 
 // Folders the user picked in the dialog. The page can only save into these or the
@@ -139,6 +146,23 @@ function resolveTarget(relativePath: string, folder?: string | null): string {
     return target;
 }
 
+// Two versions of a movie have the same name, the second one becomes "Movie (2).mkv".
+function freeTarget(target: string, job: DownloadJob): string {
+    const ext = extname(target);
+    const stem = target.slice(0, target.length - ext.length);
+    const others = new Set([...jobs.values()].filter(j => j !== job && j.state !== "completed" && j.state !== "cancelled").map(j => j.target));
+    let free = target;
+    for (let n = 2; existsSync(free) || others.has(free); n++) free = `${stem} (${n})${ext}`;
+    // left by a download that's gone, it could be another version
+    if (existsSync(`${free}.part`)) unlinkSync(`${free}.part`);
+    return free;
+}
+
+function checkSpace(target: string, needed: number): void {
+    const { bavail, bsize } = statfsSync(dirname(target));
+    if (needed > bavail * bsize) throw new Error(`Not enough space, ${(needed / 1e9).toFixed(1)} GB needed`);
+}
+
 function safeDecode(text: string): string {
     try {
         return decodeURIComponent(text);
@@ -162,6 +186,8 @@ function extensionFromResponse(res: Response, url: string): string {
 
 
 const ACTIVE: DownloadState[] = ["queued", "preparing", "progressing"];
+const UNFINISHED: DownloadState[] = [...ACTIVE, "paused"];
+const PAUSE = "pause"; // why a running download was aborted
 
 function queueFile(): string {
     return join(app.getPath("userData"), "downloads-queue.json");
@@ -170,9 +196,9 @@ function queueFile(): string {
 // save unfinished jobs so they resume after a reload/restart
 function persist(): void {
     const unfinished = [...jobs.values()]
-        .filter(j => ACTIVE.includes(j.state))
-        .map(({ id, name, source, relativePath, folder, serverUrl, meta, url, target }) =>
-            ({ id, name, source, relativePath, folder, serverUrl, meta, url, target }));
+        .filter(j => UNFINISHED.includes(j.state) || j.state === "failed")
+        .map(({ id, name, source, relativePath, folder, serverUrl, meta, url, target, file, total, state, error }) =>
+            ({ id, name, source, relativePath, folder, serverUrl, meta, url, target, file, total, state, error }));
     try {
         writeFileSync(queueFile(), JSON.stringify(unfinished, null, 2));
     } catch (err) {
@@ -181,7 +207,7 @@ function persist(): void {
 }
 
 function restore(): void {
-    let saved: (DownloadRequest & { url?: string | null; target?: string | null })[] = [];
+    let saved: Omit<DownloadJob, "received">[] = [];
     try {
         if (existsSync(queueFile())) saved = JSON.parse(readFileSync(queueFile(), "utf-8"));
     } catch (err) {
@@ -191,12 +217,14 @@ function restore(): void {
         const part = job.target ? `${job.target}.part` : null;
         jobs.set(job.id, {
             ...job,
-            state: "queued",
+            // torrents have to be opened again, and the streaming server may still be starting
+            url: job.source.infoHash ? null : job.url,
+            state: job.state === "paused" || job.state === "failed" ? job.state : "queued",
             received: part && existsSync(part) ? statSync(part).size : 0,
-            total: null,
+            total: job.total ?? null,
         });
     });
-    if (saved.length) logger.info(`Resuming ${saved.length} unfinished download(s)`);
+    if (saved.length) logger.info(`${saved.length} unfinished download(s)`);
 }
 
 
@@ -208,9 +236,11 @@ function progressOf(job: DownloadJob): DownloadProgress {
         received: job.received,
         total: job.total,
         path: job.target ?? null,
+        file: job.file ?? job.source.filename ?? (job.target ? basename(job.target) : null),
         error: job.error,
         metaId: job.meta?.metaId ?? null,
         season: job.meta?.season ?? null,
+        meta: job.meta ?? null,
     };
 }
 
@@ -222,6 +252,7 @@ function send(job: DownloadJob) {
 }
 
 function setState(job: DownloadJob, state: DownloadState, error?: string) {
+    if (quitting) return; // the queue stays as it was, for the next start
     job.state = state;
     job.error = error;
     persist();
@@ -231,7 +262,7 @@ function setState(job: DownloadJob, state: DownloadState, error?: string) {
 
 function pump() {
     for (const job of jobs.values()) {
-        if (running >= CONCURRENCY) return;
+        if (quitting || running >= CONCURRENCY) return;
         if (job.state !== "queued") continue;
         running++;
         void run(job).finally(() => {
@@ -274,6 +305,7 @@ async function resolveSource(job: DownloadJob, signal: AbortSignal): Promise<{ u
             });
         } catch (err) {
             if (signal.aborted) throw err;
+            if ((err as any)?.cause?.code !== "ECONNREFUSED") throw new Error("Nobody is sharing this torrent right now");
             if (Date.now() - started > SERVER_WAIT_MS) throw new Error("Stremio streaming server is not running");
             await sleep(SERVER_RETRY_MS, signal);
         }
@@ -287,6 +319,7 @@ async function resolveSource(job: DownloadJob, signal: AbortSignal): Promise<{ u
             VIDEO_EXT.test(f.name) && (best < 0 || f.length > files[best].length) ? i : best, -1);
     }
     if (fileIdx < 0) throw new Error("No video file found in the torrent");
+    job.file = files[fileIdx].name.split(/[\\/]/).pop();
     const ext = files[fileIdx].name.match(/\.[a-z0-9]{2,4}$/i)?.[0] || "";
     return { url: `${server}${hash}/${fileIdx}`, ext };
 }
@@ -297,13 +330,14 @@ async function run(job: DownloadJob): Promise<void> {
     const controller = new AbortController();
     controllers.set(job.id, controller);
     let timer: NodeJS.Timeout | null = null;
+    let file: WriteStream | null = null;
 
     try {
         setState(job, "preparing");
         if (!job.url) {
             const { url, ext } = await resolveSource(job, controller.signal);
             job.url = url;
-            if (ext) job.target = resolveTarget(`${job.relativePath}${ext}`, job.folder);
+            if (ext && !job.target) job.target = freeTarget(resolveTarget(`${job.relativePath}${ext}`, job.folder), job);
             persist();
         }
 
@@ -314,12 +348,16 @@ async function run(job: DownloadJob): Promise<void> {
 
         const res = await fetch(job.url, {
             signal: controller.signal,
-            headers: resumeFrom > 0 ? { Range: `bytes=${resumeFrom}-` } : {},
+            headers: { ...job.source.headers, ...(resumeFrom > 0 ? { Range: `bytes=${resumeFrom}-` } : {}) },
         });
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        if (/^(?:text\/html|application\/json)|mpegurl/i.test(res.headers.get("content-type") ?? "")) {
+            void res.body.cancel();
+            throw new Error("The link didn't give a video file");
+        }
 
         if (!job.target) {
-            target = `${target}${extensionFromResponse(res, job.url)}`;
+            target = freeTarget(`${target}${extensionFromResponse(res, job.url)}`, job);
             partPath = `${target}.part`;
             job.target = target;
             persist();
@@ -329,6 +367,7 @@ async function run(job: DownloadJob): Promise<void> {
         const length = Number(res.headers.get("content-length")) || 0;
         job.received = resumed ? resumeFrom : 0;
         job.total = length ? length + job.received : null;
+        checkSpace(target, length);
         if (resumed) logger.info(`Resuming ${job.id} from ${resumeFrom} bytes`);
 
         setState(job, "progressing");
@@ -336,18 +375,21 @@ async function run(job: DownloadJob): Promise<void> {
 
         const body = Readable.fromWeb(res.body as any);
         body.on("data", (chunk: Buffer) => { job.received += chunk.length; });
-        await pipeline(body, createWriteStream(partPath, { flags: resumed ? "a" : "w" }));
+        file = createWriteStream(partPath, { flags: resumed ? "a" : "w" });
+        await pipeline(body, file);
 
         renameSync(partPath, target);
         savedFiles.add(target);
-        if (job.meta?.videoId && job.meta.metaId) DownloadLibrary.add(job.meta, target);
+        if (job.meta?.videoId && job.meta.metaId) DownloadLibrary.add(job.meta, target, job.url);
         logger.info(`Download ${job.id} saved to ${target}`);
         setState(job, "completed");
     } catch (err) {
-        if (controller.signal.aborted) {
-            const partPath = job.target ? `${job.target}.part` : null;
-            if (partPath && existsSync(partPath)) unlinkSync(partPath);
-            setState(job, "cancelled");
+        // the last piece may still be on its way to the disk
+        if (file && !file.closed) await once(file, "close");
+        if (controller.signal.reason === PAUSE) {
+            setState(job, "paused");
+        } else if (controller.signal.aborted) {
+            discard(job);
         } else {
             logger.error(`Download ${job.id} failed: ${(err as Error).message}`);
             setState(job, "failed", (err as Error).message);
@@ -358,10 +400,17 @@ async function run(job: DownloadJob): Promise<void> {
     }
 }
 
+// stopped for good
+function discard(job: DownloadJob): void {
+    const partPath = job.target ? `${job.target}.part` : null;
+    if (partPath && existsSync(partPath)) unlinkSync(partPath);
+    setState(job, "cancelled");
+}
+
 function enqueue(requests: DownloadRequest[]): { id: string; success: boolean; error?: string }[] {
     const results = requests.map(request => {
         const existing = jobs.get(request.id);
-        if (existing && ACTIVE.includes(existing.state)) {
+        if (existing && UNFINISHED.includes(existing.state)) {
             return { id: request.id, success: false, error: "Already downloading" };
         }
         try {
@@ -381,12 +430,11 @@ function enqueue(requests: DownloadRequest[]): { id: string; success: boolean; e
     return results;
 }
 
+// continues a paused or failed download
 function retry(id: string): boolean {
     const job = jobs.get(id);
-    if (!job || job.state !== "failed") return false;
+    if (!job || (job.state !== "failed" && job.state !== "paused")) return false;
     job.url = null; // re-resolve, but keep the target so the .part resumes
-    job.received = 0;
-    job.total = null;
     jobs.delete(id);
     jobs.set(id, job);
     setState(job, "queued");
@@ -445,7 +493,7 @@ function importFiles(items: { path: string; meta: DownloadMeta }[], folders: (st
     let imported = 0;
     items.forEach(({ path, meta }) => {
         if (!allowed.has(path) || !meta?.videoId || !meta.metaId) return;
-        DownloadLibrary.add(meta, path);
+        DownloadLibrary.add(meta, path, path);
         imported++;
     });
     logger.info(`Imported ${imported} existing file(s) into the library`);
@@ -454,26 +502,42 @@ function importFiles(items: { path: string; meta: DownloadMeta }[], folders: (st
 
 function cancel(id: string): boolean {
     const job = jobs.get(id);
-    if (!job || !ACTIVE.includes(job.state)) return false;
+    if (!job || (!UNFINISHED.includes(job.state) && job.state !== "failed")) return false;
     const controller = controllers.get(id);
     if (controller) controller.abort();
-    else setState(job, "cancelled"); // still waiting in the queue
+    else discard(job); // not running
+    return true;
+}
+
+function pause(id: string): boolean {
+    const job = jobs.get(id);
+    if (!job || !ACTIVE.includes(job.state)) return false;
+    const controller = controllers.get(id);
+    if (controller) controller.abort(PAUSE);
+    else setState(job, "paused"); // still waiting in the queue
     return true;
 }
 
 export const downloadController = {
+    stop: (): void => {
+        quitting = true;
+        controllers.forEach(controller => controller.abort(PAUSE));
+    },
+
     isBusy: (): boolean => [...jobs.values()].some(j => ACTIVE.includes(j.state)),
 
     initIPC: () => {
+        DownloadLibrary.start();
         restore();
         pump();
 
         ipcMain.handle(IPC_CHANNELS.ENQUEUE_DOWNLOADS, (_, requests: DownloadRequest[]) => enqueue(requests));
-        // running/queued/failed only. finished ones come from the library, which also
+        // unfinished and failed only. finished ones come from the library, which also
         // knows if the file got deleted
         ipcMain.handle(IPC_CHANNELS.GET_DOWNLOADS, () =>
-            [...jobs.values()].filter(j => ACTIVE.includes(j.state) || j.state === "failed").map(progressOf));
+            [...jobs.values()].filter(j => UNFINISHED.includes(j.state) || j.state === "failed").map(progressOf));
         ipcMain.handle(IPC_CHANNELS.CANCEL_DOWNLOAD, (_, id: string) => cancel(id));
+        ipcMain.handle(IPC_CHANNELS.PAUSE_DOWNLOAD, (_, id: string) => pause(id));
         ipcMain.handle(IPC_CHANNELS.RETRY_DOWNLOAD, (_, id: string) => retry(id));
         ipcMain.handle(IPC_CHANNELS.GET_ALL_DOWNLOADED, () => DownloadLibrary.listAll());
         ipcMain.handle(IPC_CHANNELS.SCAN_IMPORTABLE, (_, folders: (string | null)[]) => scanImportable(folders));
@@ -509,7 +573,8 @@ export const downloadController = {
         });
 
         ipcMain.handle(IPC_CHANNELS.GET_DOWNLOADED, (_, metaId: string) => DownloadLibrary.list(metaId));
-        ipcMain.handle(IPC_CHANNELS.DELETE_DOWNLOADED, (_, videoId: string) => DownloadLibrary.remove(videoId));
+        ipcMain.handle(IPC_CHANNELS.GET_SAVED_STREAMS, () => DownloadLibrary.savedStreams());
+        ipcMain.handle(IPC_CHANNELS.DELETE_DOWNLOADED, (_, videoId: string, version?: string) => DownloadLibrary.remove(videoId, version));
         ipcMain.handle(IPC_CHANNELS.GET_LIBRARY_SERVER_URL, () => DownloadLibrary.serverUrl());
 
         ipcMain.handle(IPC_CHANNELS.GET_DOWNLOADS_PATH, () => downloadsRoot());

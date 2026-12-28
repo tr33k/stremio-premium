@@ -17,6 +17,7 @@ interface EnhancedSearchEntry {
 const CHEVRON_SVG = `<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M184 112l144 144-144 144" style="fill:none;stroke:currentcolor;stroke-linecap:round;stroke-linejoin:round;stroke-width:48"></path></svg>`;
 
 const RESULT_ATTR = "data-enhanced-search-result";
+const HIDDEN_RESULT = '[data-target="clock"]'; // see settingsStyles
 const SEARCH_ID_ATTR = "data-enhanced-search-id";
 const HIDDEN_EMPTY_ATTR = "data-enhanced-hidden-empty";
 const ORIG_COUNT_ATTR = "data-enhanced-orig-count";
@@ -336,7 +337,8 @@ function updateResultsCount(
     resultsEl: Element,
     nativeCount: number,
     enhancedCount: number,
-    query: string
+    query: string,
+    hidden: boolean
 ): void {
     const countEl = resultsEl.querySelector<HTMLElement>(SELECTORS.SETTINGS_RESULTS_COUNT);
     if (!countEl) return;
@@ -352,7 +354,7 @@ function updateResultsCount(
         }
     }
 
-    if (enhancedCount > 0) {
+    if (enhancedCount > 0 || hidden) {
         if (countEl.textContent !== nextText) {
             countEl.textContent = nextText;
         }
@@ -423,9 +425,10 @@ export const settingsSearch = {
         const entries = collectSearchEntries();
         const matches = matchEntries(entries, query);
         const nativeRows = Array.from(
-            groupEl.querySelectorAll<HTMLElement>(`:scope > [data-page]:not([${RESULT_ATTR}])`)
+            groupEl.querySelectorAll<HTMLElement>(`:scope > [data-page]:not([${RESULT_ATTR}], ${HIDDEN_RESULT})`)
         );
-        const renderKey = `${query}|${nativeRows.length}|${matches.map((m) => m.id).join(",")}`;
+        const hidden = groupEl.querySelector(`:scope > ${HIDDEN_RESULT}`) !== null;
+        const renderKey = `${query}|${hidden}|${nativeRows.length}|${matches.map((m) => m.id).join(",")}`;
 
         if (resultsEl.getAttribute(RENDER_KEY_ATTR) === renderKey) {
             return;
@@ -453,6 +456,6 @@ export const settingsSearch = {
             emptyEl.removeAttribute(HIDDEN_EMPTY_ATTR);
         }
 
-        updateResultsCount(resultsEl, nativeRows.length, matches.length, query);
+        updateResultsCount(resultsEl, nativeRows.length, matches.length, query, hidden);
     },
 };

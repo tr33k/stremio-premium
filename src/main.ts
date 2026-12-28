@@ -444,6 +444,7 @@ app.on("before-quit", (event) => {
         return;
     }
     trayController.markQuitting();
+    downloadController.stop(); // before the streaming server is gone
     trayController.destroy();
     mpvPlayerController.destroy();
     gamepadController.destroy();
