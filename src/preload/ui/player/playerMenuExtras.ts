@@ -4,7 +4,7 @@
 import { PlayerEnhancementPrefs, SubtitleStyle } from "../../../interfaces/PlayerEnhancements";
 import { mpvPlayerAPI } from "../../api/mpvPlayer";
 import { evalWithin } from "../stremioCore";
-import { isPlayerRoute } from "./playerPage";
+import { SUBS_LAYER, isPlayerRoute } from "./playerPage";
 
 const STYLE_ID = "enhanced-menu-extras-styles";
 const SUB_CSS_ID = "enhanced-subtitle-style";
@@ -12,7 +12,6 @@ const SUB_MENU = '[class*="subtitles-menu-container-"]';
 const AUDIO_MENU = '[class*="audio-menu-"]';
 // styles are for add-on subtitles, Stremio draws those as html. the ones inside the video
 // are drawn by mpv and stay as they are
-const SUBS_LAYER = '[class*="video-container"] div[style*="pointer-events: none"][style*="text-align: center"]';
 const HTML_SUBS = `${SUBS_LAYER} > div > *`;
 
 // Looks like the subtitles inside the video. Color, outline, bold, size and position come from

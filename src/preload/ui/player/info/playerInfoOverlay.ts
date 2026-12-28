@@ -5,11 +5,11 @@
 import { STORAGE_KEYS } from "../../../../constants";
 import { readFlag, writeFlag } from "../../../../utils/flags";
 import { PlaybackStats } from "../../../../interfaces/PlayerEnhancements";
-import { isEmbeddedMpvEnabled } from "../../mpvShellBridge";
+import { isEmbeddedMpvEnabled, setSubtitleLift } from "../../mpvShellBridge";
 import { requestPlaybackStats } from "../statsOverlay";
 import { pluginPlayerAPI } from "../../../api/pluginPlayerApi";
 import { createFeatureLoop } from "../featureLoop";
-import { STATUS_WIDTH_VAR, controlsShown, getPlayerContainer, getVideo, isPlayerRoute } from "../playerPage";
+import { STATUS_WIDTH_VAR, SUBS_LIFT_VAR, controlsShown, getPlayerContainer, getVideo, isPlayerRoute } from "../playerPage";
 import { ContainerInfo, probeContainer } from "./containerProbe";
 import { EMPTY_NET, NetInfo, StreamInfo, readNetInfo, readStreamInfo } from "./streamData";
 import { ProbeState, formatBytes, formatClock, languageName, mediaInfo } from "./labels";
@@ -281,6 +281,19 @@ function applyControls(root: HTMLElement, shown: boolean, video: HTMLVideoElemen
 }
 
 
+let subsLift = 0;
+
+// Subtitles move up while the media row is there, and back down with it
+function liftSubtitles(root: HTMLElement | null): void {
+    const card = root?.matches(".show-info, .show-card") ? root.querySelector<HTMLElement>(".epi-card") : null;
+    const row = card?.querySelector<HTMLElement>(".epi-media");
+    const lift = root && card && row?.offsetHeight ? root.clientHeight - card.offsetTop - row.offsetTop : 0;
+    if (lift === subsLift) return;
+    subsLift = lift;
+    document.documentElement.style.setProperty(SUBS_LIFT_VAR, `${lift}px`);
+    setSubtitleLift(lift ? Math.ceil(lift / root!.clientHeight * 100) : 0);
+}
+
 let watchedContainer: Element | null = null;
 let controlsObserver: MutationObserver | null = null;
 
@@ -299,6 +312,7 @@ function watchControls(): void {
         const video = getVideo();
         applyControls(root, shown, video);
         if (shown) renderCard(root, video);
+        liftSubtitles(root);
     };
     controlsObserver = new MutationObserver(sync);
     controlsObserver.observe(playerContainer, { attributes: true, attributeFilter: ["class"] });
@@ -327,6 +341,7 @@ function reset(): void {
     statusObserver.disconnect();
     document.documentElement.style.removeProperty(STATUS_WIDTH_VAR);
     document.getElementById(ROOT_ID)?.remove();
+    liftSubtitles(null);
 }
 
 function tick(): void {
@@ -373,6 +388,7 @@ function tick(): void {
     applyControls(root, controlsVisible, video);
     root.classList.toggle("show-card", paused);
     if (paused || controlsVisible) renderCard(root, video);
+    liftSubtitles(root);
 }
 
 const loop = createFeatureLoop({

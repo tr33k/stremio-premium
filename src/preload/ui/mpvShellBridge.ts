@@ -49,7 +49,9 @@ let lastSentH = 0;
 let lastSentHdr: boolean | null = null;
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;
 let activeStream = false;
+let speedForPage: ((speed: number) => number) | null = null;
 let canvasVisible = false;
+let inset = 0; // space on the right that isn't for the video, in CSS pixels
 
 function getPlatformIpcKey(): string {
     if (process.platform === 'win32') return 'WIN';
@@ -123,8 +125,9 @@ function ensureCanvas(): HTMLCanvasElement | null {
         Object.assign(existing.style, {
             position: 'fixed',
             inset: '0',
-            width: '100vw',
+            width: `calc(100vw - ${inset}px)`,
             height: '100vh',
+            objectFit: 'contain',
             zIndex: '0',
             pointerEvents: 'none',
             backgroundColor: '#000000',
@@ -141,14 +144,14 @@ function ensureCanvas(): HTMLCanvasElement | null {
 function syncViewportSize(immediate = false): void {
     const send = () => {
         const dpr = window.devicePixelRatio || 1;
-        const w = Math.max(16, Math.round(window.innerWidth * dpr));
+        const w = Math.max(16, Math.round((window.innerWidth - inset) * dpr));
         const h = Math.max(16, Math.round(window.innerHeight * dpr));
         const hdr = isDisplayHdrCapable();
         if (w !== lastSentW || h !== lastSentH || hdr !== lastSentHdr) {
             lastSentW = w;
             lastSentH = h;
             lastSentHdr = hdr;
-            ipcRenderer.send(ENHANCED_API.MPV.RESIZE, w, h, hdr);
+            ipcRenderer.send(ENHANCED_API.MPV.RESIZE, w, h, hdr, Math.round(inset * dpr));
         }
     };
 
@@ -159,6 +162,14 @@ function syncViewportSize(immediate = false): void {
     }
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(send, 50);
+}
+
+// Something next to the video, like the Watch Together panel. The video gets smaller instead of covered
+export function setVideoInset(right: number): void {
+    if (right === inset) return;
+    inset = right;
+    if (canvasEl) canvasEl.style.width = `calc(100vw - ${inset}px)`;
+    if (mpvEnabled) syncViewportSize(true);
 }
 
 function configureWebGpuContext(
@@ -482,6 +493,16 @@ export function addShellMessageListener(listener: (message: string, parsed?: any
     shellListeners.push(listener);
 }
 
+// Subtitles inside the video stay above this much of the bottom, in percent. 0 is back to normal
+export function setSubtitleLift(percent: number): void {
+    if (mpvEnabled) ipcRenderer.send(ENHANCED_API.MPV.SET_SUB_LIFT, percent);
+}
+
+// Stremio remembers the speed for the next video, so it shouldn't see every small correction
+export function setSpeedForPage(change: ((speed: number) => number) | null): void {
+    speedForPage = change;
+}
+
 export function sendShellMessageToMain(message: string): void {
     ipcRenderer.send(ENHANCED_API.MPV.SHELL_IPC_TO_MAIN, message);
 }
@@ -516,7 +537,10 @@ export function setupMpvShellBridge(): boolean {
 
         if (mainWorldCallback) {
             try {
-                mainWorldCallback(message);
+                const change = parsed?.args?.[0] === 'mpv-prop-change' ? parsed.args[1] : null;
+                mainWorldCallback(speedForPage && change?.name === 'speed'
+                    ? JSON.stringify({ ...parsed, args: ['mpv-prop-change', { ...change, data: speedForPage(Number(change.data)) }] })
+                    : message);
             } catch {
                 // Ignore page listener errors
             }

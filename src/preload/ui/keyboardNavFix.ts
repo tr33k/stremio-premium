@@ -60,6 +60,7 @@ const MAIN_WORLD_NAV_FIX_SCRIPT = `
         '#enhanced-controller-select-modal',
         '#enhanced-shader-overlay',
         '.enhanced-downloads-menu:popover-open',
+        '.enhanced-party[popover="auto"]:popover-open',
         '[class*="subtitles-menu-container-"]',
         '[class*="audio-menu-container-"]',
         '[class*="videos-menu-container-"]',

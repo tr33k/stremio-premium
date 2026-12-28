@@ -101,6 +101,7 @@ const TRACK_ID_SET_PROPERTIES = new Set([
 const NUMERIC_SET_BOUNDS: Record<string, { min: number; max: number }> = {
     'time-pos': { min: 0, max: Number.MAX_SAFE_INTEGER },
     'volume': { min: 0, max: 200 },
+    'volume-gain': { min: -40, max: 0 },
     'speed': { min: 0.01, max: 100 },
     'audio-delay': { min: -60, max: 60 },
     'sub-delay': { min: -600, max: 600 },

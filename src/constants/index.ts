@@ -62,6 +62,9 @@ export const ENHANCED_ROUTE = '#/settings/enhanced';
 
 // LocalStorage keys
 export const STORAGE_KEYS = {
+    PARTY_NAME: 'enhanced_party_name',
+    PARTY_QUIETER: 'enhanced_party_quieter',
+    PARTY_VOICES: 'enhanced_party_voices',
     ENABLED_PLUGINS: 'enabledPlugins',
     CURRENT_THEME: 'currentTheme',
     DISCORD_RPC: 'discordrichpresence',
@@ -246,6 +249,7 @@ export const ENHANCED_API = {
         SET_SUB_SCALE: 'mpv-set-sub-scale',
         SET_SUB_SIZE_STEP: 'mpv-set-sub-size-step',
         SET_SUB_STYLE: 'mpv-set-sub-style',
+        SET_SUB_LIFT: 'mpv-set-sub-lift',
         SET_NIGHT_MODE: 'mpv-set-night-mode',
         REQUEST_THUMBNAIL: 'mpv-request-thumbnail',
         THUMBNAIL_READY: 'mpv-thumbnail-ready',
