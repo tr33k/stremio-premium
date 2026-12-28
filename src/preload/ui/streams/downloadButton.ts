@@ -122,7 +122,7 @@ function fileName({ name, year, season, episode, title }: PickedStream): string 
 }
 
 // toasts are put in as HTML
-const escape = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const escape = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.codePointAt(0)};`);
 let toasts = 0;
 function toast(title: string, message: string, status: "success" | "fail" | "info"): void {
     Helpers.createToast(`enhancedDownloadToast${++toasts}`, title, escape(message), status, 5000);

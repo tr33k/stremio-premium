@@ -166,7 +166,7 @@ export function onButtonChange(change: (state: ButtonState) => void, key: string
 }
 
 // toasts are put in as HTML
-const escape = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const escape = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.codePointAt(0)};`);
 const notify = (message: string) => Helpers.createToast(`enhancedPartyToast${++toasts}`, "Watch Together", escape(message), "info", 4000);
 
 function el(parent: HTMLElement, tag: string, className = "", text = ""): HTMLElement {
@@ -689,7 +689,7 @@ function createPanel(): HTMLElement {
 
 // In the player the video and its controls get smaller, so the panel doesn't cover them
 function makeRoom(on: boolean): void {
-    const width = on ? Math.min(WIDTH_REM * parseFloat(getComputedStyle(document.documentElement).fontSize), window.innerWidth / 2) : 0;
+    const width = on ? Math.min(WIDTH_REM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize), window.innerWidth / 2) : 0;
     document.body.style.setProperty(`--${CLASS}-panel`, `${width}px`);
     document.body.classList.toggle(`${CLASS}-beside`, on);
     setVideoInset(width);

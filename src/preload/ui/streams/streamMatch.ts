@@ -21,7 +21,7 @@ export interface StreamFacts {
 export const NO_FILTER: StreamFilter = Object.freeze({ quality: "", maxGb: 0, range: "", codec: "", sort: "" });
 
 // "12.5 GB", but not a speed like "25 MB/s"
-const SIZE = /(\d+(?:[.,]\d+)?)\s?([TGM])i?B(?![A-Za-z/])/i;
+const SIZE = /(\d{1,9}(?:[.,]\d{1,9})?)\s?([TGM])i?B(?![A-Za-z/])/i;
 const GB_PER_UNIT: Record<string, number> = { T: 1024, G: 1, M: 1 / 1024 };
 
 export function readFacts(text: string): StreamFacts {

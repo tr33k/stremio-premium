@@ -88,12 +88,13 @@ function downloadsRoot(): string {
 
 // strip chars that break on common filesystems
 function sanitizeSegment(segment: string): string {
-    return segment
+    let name = segment
         .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
         .replace(/^\.+/, "_")
         .trim()
-        .slice(0, 180)
-        .replace(/[. ]+$/, "") || "_"; // Windows can't open a folder that ends with a dot
+        .slice(0, 180);
+    while (/[. ]$/.test(name)) name = name.slice(0, -1); // Windows can't open a folder that ends with a dot
+    return name || "_";
 }
 
 // Folders the user picked in the dialog. The page can only save into these or the
@@ -351,7 +352,7 @@ async function run(job: DownloadJob): Promise<void> {
             headers: { ...job.source.headers, ...(resumeFrom > 0 ? { Range: `bytes=${resumeFrom}-` } : {}) },
         });
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-        if (/^(?:text\/html|application\/json)|mpegurl/i.test(res.headers.get("content-type") ?? "")) {
+        if (/(?:^(?:text\/html|application\/json))|(?:mpegurl)/i.test(res.headers.get("content-type") ?? "")) {
             void res.body.cancel();
             throw new Error("The link didn't give a video file");
         }

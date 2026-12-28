@@ -22,7 +22,7 @@ const FILE_OF = `(s => ({
     about: (s.name || "") + " " + (s.description || ""),
 }))`;
 // Links in the text are left out, they can have a private key in them
-const tidy = <T extends FileHint>(file: T): T => ({ ...file, about: file.about.replace(/\S+:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 300) });
+const tidy = <T extends FileHint>(file: T): T => ({ ...file, about: file.about.split(/\s+/).filter(word => word && !word.includes("://")).join(" ").slice(0, 300) });
 
 // what's playing on the player page: names for the others and which file it is
 export async function readPlaying(): Promise<{ name: string; label: string; file: FileHint } | null> {
@@ -40,7 +40,7 @@ export async function readPlaying(): Promise<{ name: string; label: string; file
 }
 
 async function readStreams(title: Title): Promise<{ streams: OwnStream[]; loading: boolean } | null> {
-    const video = encodeURIComponent(title.video).replace(/'/g, "%27");
+    const video = encodeURIComponent(title.video).replaceAll("'", "%27");
     const found = await evalWithin<{ streams: OwnStream[]; loading: boolean }>(`core.getState("meta_details").then(s => {
         if (s.selected?.streamPath?.id !== decodeURIComponent("${video}")) return { streams: [], loading: true };
         const groups = s.streams || [];

@@ -32,7 +32,7 @@ const SOURCES: Array<[RegExp, string]> = [
 // the marks Torrentio and similar add-ons put before a value
 const SEEDS = /👤\s*(\d+)/u;
 const SIZE = /💾\s*([\d.,]+\s?[KMGT]i?B)(?![A-Za-z/])/iu;
-const ANY_SIZE = /[\d.,]+\s?[KMGT]i?B(?![A-Za-z])/gi;
+const ANY_SIZE = /[\d.,]{1,20}\s?[KMGT]i?B(?![A-Za-z])/gi;
 const SITE = /⚙\uFE0F?\s*([^\p{Extended_Pictographic}\p{RI}\n]+)/u;
 const LANGUAGES = /^(?:(?:\p{RI}{2}|🌐|multi audio|dual audio|multi subs?|dubbed)[\s/|]*)+$/iu;
 // "4k DV | HDR" under the add-on's name, the tags say the same
@@ -70,7 +70,7 @@ export function readCard(name: string, description: string): StreamCard {
     }
 
     const [first, ...rest] = name.split("\n").map(l => l.trim()).filter(Boolean);
-    const extra = rest.join(" ").replace(TAGGED, "").replace(/^[\s|]+|[\s|]+$/g, "").replace(/\s*\|[\s|]*/g, " | ");
+    const extra = rest.join(" ").replace(TAGGED, "").split("|").map(part => part.trim()).filter(Boolean).join(" | ");
     card.title = [first, extra].filter(Boolean).join(" · ");
     return card;
 }

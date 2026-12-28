@@ -1,6 +1,6 @@
 // A Watch Together room: who's in it, what's playing and where. There's no server and nobody
 // is in charge of the data. Everyone has all of it, and the change with the highest number wins.
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt } from "crypto";
 import { Relays } from "./relays";
 import type { Signal } from "./voice";
 
@@ -66,9 +66,12 @@ const formatCode = (code: string) => code.match(/.{4}/g)!.join("-");
 
 // "abcd efgh..." and letters that look alike are fine. null if it isn't a code
 export function readCode(text: string): string | null {
-    const code = text.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+    const code = text.toUpperCase().replace(/[\s-]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1");
     return code.length === CODE_LENGTH && [...code].every(c => LETTERS.includes(c)) ? formatCode(code) : null;
 }
+
+// Not localeCompare, the order must be the same on every computer
+export const lowest = (ids: string[]) => ids.reduce((a, b) => b < a ? b : a);
 
 const change = (list: string[], id: string, on: boolean) => on ? [...list.filter(x => x !== id), id].slice(-MAX_MEMBERS) : list.filter(x => x !== id);
 
@@ -118,7 +121,7 @@ export class Room {
     private greetedAt = 0;
 
     constructor(public readonly code: string, public name: string, create: boolean, identity: Buffer, private wasHost = false) {
-        const secret = code.replace(/-/g, "");
+        const secret = code.replaceAll("-", "");
         const derive = (use: string, length: number) => Buffer.from(hkdfSync("sha256", secret, "stremio-premium-party-1", use, length));
         this.key = derive("key", 32);
         this.relays = new Relays(identity, derive("room", 16).toString("hex"), (from, content) => this.receive(from, content), (connected, joined) => {
@@ -264,8 +267,9 @@ export class Room {
     private checkHost(): void {
         const { host } = this.rules;
         if (host === this.id || this.members.has(host)) return;
-        const here = [this.id, ...this.members.keys()].sort();
-        if ((here.find(id => this.rules.cohosts.includes(id)) ?? here[0]) === this.id) this.setRules({ host: this.id });
+        const here = [this.id, ...this.members.keys()];
+        const cohosts = here.filter(id => this.rules.cohosts.includes(id));
+        if (lowest(cohosts.length ? cohosts : here) === this.id) this.setRules({ host: this.id });
     }
 
     private remove(id: string): void {
@@ -324,7 +328,7 @@ export class Room {
             if (this.members.size >= MAX_MEMBERS) return;
             member = { id: from, name: "", status: "away", mic: false, turn: 0, v: 0, duration: 0, seenAt: 0, offset: 0, sent: 0, samples: [] };
             this.members.set(from, member);
-            if (!message.hi) this.later(() => this.send(), 100 + Math.random() * 400);
+            if (!message.hi) this.later(() => this.send(), randomInt(100, 500));
         }
         const now = clock();
         member.seenAt = now;
@@ -336,7 +340,7 @@ export class Room {
         member.v = isObject(message.playback) ? number(message.playback.v, 0, Number.MAX_SAFE_INTEGER) : 0;
         member.duration = number(message.duration, 0, 1e6);
         this.measure(member, message.echo, now);
-        if (message.hi) this.later(() => this.send(), 100 + Math.random() * 400);
+        if (message.hi) this.later(() => this.send(), randomInt(100, 500));
 
         this.takeRules(message.rules);
         this.takePlayback(message.playback, member);

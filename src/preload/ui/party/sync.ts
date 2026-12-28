@@ -2,7 +2,7 @@
 import { addShellMessageListener, isEmbeddedMpvEnabled, setSpeedForPage } from "../mpvShellBridge";
 import { getVideo } from "../player/playerPage";
 import { isPickingFor, openTitle, readPlaying, setPageAnimation } from "./follow";
-import { Playback, Room, Status, Title, clock, keyOf, positionOf } from "./room";
+import { Playback, Room, Status, Title, clock, keyOf, lowest, positionOf } from "./room";
 
 const TICK_MS = 250;
 const SETTLE_MS = 800; // how long the player gets to do what we asked for
@@ -254,7 +254,7 @@ export class Sync {
     private isFirst(): boolean {
         const { room } = this;
         const ready = [...room.members.values()].filter(m => m.turn === room.playback.turn && m.status === "ready" && m.v >= room.playback.v && clock() - m.seenAt < MISSING_MS).map(m => m.id);
-        return room.status === "ready" && [room.id, ...ready].sort()[0] === room.id;
+        return room.status === "ready" && lowest([room.id, ...ready]) === room.id;
     }
 
     private othersWatch(): boolean {
