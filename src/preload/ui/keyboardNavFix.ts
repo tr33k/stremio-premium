@@ -59,6 +59,8 @@ const MAIN_WORLD_NAV_FIX_SCRIPT = `
     const MODAL_SELECTOR = [
         '#enhanced-controller-select-modal',
         '#enhanced-shader-overlay',
+        '.enhanced-downloads-menu:popover-open',
+        '.enhanced-party[popover="auto"]:popover-open',
         '[class*="subtitles-menu-container-"]',
         '[class*="audio-menu-container-"]',
         '[class*="videos-menu-container-"]',
@@ -725,6 +727,7 @@ const MAIN_WORLD_NAV_FIX_SCRIPT = `
             }
 
             let result = orig.call(this, dir, nextOpts);
+            if (result instanceof Element && result.matches(STREAM_BUTTONS)) result = result.parentElement;
 
             if (!result && !isPlayerRoute() && isRootSearchContainer(nextOpts && nextOpts.container)) {
                 if (this === document.body || this === document.documentElement) {
@@ -798,6 +801,10 @@ const MAIN_WORLD_NAV_FIX_SCRIPT = `
     window.addEventListener('keydown', (e) => {
         if (!e.ctrlKey && !e.altKey && !e.metaKey && NAV_KEYS.has(e.key)) {
             markNavInput(ARROW_TO_DIR[e.key] || null, document.activeElement);
+            if (moveInsideStream(ARROW_TO_DIR[e.key])) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
         }
     }, true);
 
@@ -1091,11 +1098,31 @@ const MAIN_WORLD_NAV_FIX_SCRIPT = `
         return best;
     }
 
+    // The download button sits inside its stream's row: right goes to it, left goes back.
+    // Up and down go on from the row.
+    const STREAM_BUTTONS = '.enhanced-download, .enhanced-download-stop';
+    function moveInsideStream(dir) {
+        const active = document.activeElement;
+        if (!active) return false;
+        const inside = active.matches(STREAM_BUTTONS);
+        const row = inside ? active.parentElement : active;
+        const stops = [row, ...row.querySelectorAll(':scope > :is(' + STREAM_BUTTONS + ')')];
+        if (stops.length < 2) return false;
+        if (dir === 'up' || dir === 'down') {
+            if (inside) row.focus({ preventScroll: true }); // and on from there
+            return false;
+        }
+        const next = stops[stops.indexOf(active) + (dir === 'right' ? 1 : -1)];
+        next?.focus({ preventScroll: true });
+        return inside || Boolean(next);
+    }
+
     function navigateDirection(dir) {
         if (!dir) return false;
         injectSpatialNavStyle();
         ensureNavBarsFocusable();
 
+        if (moveInsideStream(dir)) return true;
         const modal = getActiveModalContainer();
         const active = document.activeElement;
         markNavInput(dir, active);
@@ -1196,6 +1223,10 @@ const MAIN_WORLD_NAV_FIX_SCRIPT = `
         }
         const modal = getActiveModalContainer();
         if (!modal) return false;
+        if (modal.popover) {
+            modal.hidePopover();
+            return true;
+        }
         const closeBtn = modal.querySelector(
             '[class*="close-button"], [aria-label*="Close" i], [title*="Close" i], .modal-close-btn'
         );

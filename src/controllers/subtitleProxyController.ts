@@ -10,6 +10,7 @@ import {
     repairUtf8Mojibake,
     rewriteLocalVttFrom,
 } from '../utils/SubtitleEncodingFix';
+import DownloadLibrary from '../utils/DownloadLibrary';
 
 // only web.stremio.com gets to read the proxied subs
 const ALLOWED_ORIGIN = new URL(URLS.STREMIO_WEB).origin;
@@ -151,12 +152,18 @@ class SubtitleProxyController {
         ses.webRequest.onBeforeRequest(
             {
                 urls: [
-                    'http://127.0.0.1:11470/subtitles.vtt*',
-                    'http://localhost:11470/subtitles.vtt*',
                     'https://*.strem.io/*',
+                    // for downloaded streams, there can only be one listener
+                    'http://127.0.0.1:11470/*',
+                    'http://localhost:11470/*',
                 ],
             },
             (details, callback) => {
+                const downloaded = DownloadLibrary.redirect(details.url, details.uploadData?.[0]?.bytes);
+                if (downloaded) {
+                    callback({ redirectURL: downloaded });
+                    return;
+                }
                 if (
                     this.port &&
                     (details.method === 'GET' || details.method === 'HEAD') &&

@@ -384,10 +384,6 @@ function ensureHudElement(): void {
     }
 }
 
-export function isStatsOverlayVisible(): boolean {
-    return statsVisible;
-}
-
 export function toggleStatsOverlay(force?: boolean): void {
     const next = force !== undefined ? force : !statsVisible;
     if (next && !isPlayerRoute()) return;

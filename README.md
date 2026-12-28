@@ -4,55 +4,123 @@
 
 # Stremio Premium
 
-An unofficial Stremio desktop app with a better player.<br>
+An unofficial Stremio desktop app with a better player, downloads and rooms to watch together.<br>
 Windows, macOS and Linux.
 
 [![Release](https://img.shields.io/github/v/release/tr33k/stremio-premium?style=flat-square&color=7B5BF5&cacheSeconds=3600)](https://github.com/tr33k/stremio-premium/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/tr33k/stremio-premium/total?style=flat-square&color=7B5BF5&cacheSeconds=3600)](https://github.com/tr33k/stremio-premium/releases)
 [![License](https://img.shields.io/badge/license-MIT-7B5BF5?style=flat-square)](LICENSE.md)
 
-[Install](#install) · [How skipping works](#how-skipping-works) · [Report a bug](https://github.com/tr33k/stremio-premium/issues/new?template=bug_report.md) · [Request a feature](https://github.com/tr33k/stremio-premium/issues/new?template=feature_request.md)
+[Features](#features) · [Install](#install) · [Settings and shortcuts](#settings-and-shortcuts) · [How skipping works](#how-skipping-works) · [Privacy](#privacy) · [Build](#build-from-source)
 
 </div>
 
-![Paused player with the title logo, quality, audio and subtitle info, download speed and end time](./images/screenshots/pause-screen.jpg)
+![A paused film in the player, with its title, quality, audio and subtitles on the left and the clock at the top](./images/screenshots/player.jpg)
 
-This is a fork of [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhanced). You sign in with your normal Stremio account, and your library and add-ons work as usual. You don't need to install Stremio Service, the app runs the streaming server itself.
+Stremio Premium is a fork of [Stremio Enhanced](https://github.com/REVENGE977/stremio-enhanced). You sign in with your normal Stremio account, and your library and add-ons work as usual. You don't need to install Stremio Service, because the app runs the streaming server itself.
 
-Not affiliated with or endorsed by Stremio or Smart Code OOD. "Stremio" is a trademark of its owner. The app doesn't host or provide any content, and it doesn't unlock Stremio's paid features.
+> [!NOTE]
+> This project is not affiliated with or endorsed by Stremio or Smart Code OOD. "Stremio" is a trademark of its owner. The app doesn't host or provide any content, and it doesn't unlock Stremio's paid features.
 
 ## Features
 
-### Skip intro, recap and credits
-
-Click the button to skip, or × to keep watching. There's a setting to skip intros and recaps automatically. The times come from the file's chapters and from free databases that viewers fill in, [more on that below](#how-skipping-works).
-
-![Skip credits button in the player, with the credits marked on the seek bar](./images/screenshots/skip-button.jpg)
+| Feature | What it does |
+| --- | --- |
+| [Player info](#player-info) | Quality, audio, subtitles, download speed and end time |
+| [Skip buttons](#skip-intro-recap-and-credits) | Skip intros, recaps and credits with a click, or intros and recaps automatically |
+| [Stream list](#stream-list) | Streams as cards, with filters and sorting |
+| [Downloads](#downloads) | Save videos, pause and continue, and watch offline |
+| [Watch Together](#watch-together) | Rooms with synced playback and voice chat |
+| [Subtitle styles](#subtitle-styles) | Four looks for add-on subtitles |
+| [Night mode](#night-mode) | Evens out loud and quiet parts |
+| [Clear Cache](#clear-cache) | Frees the disk space used by watched streams |
 
 ### Player info
 
-- Resolution, codec, frame rate, HDR format and audio format. This is read from the video that's playing, not from the release name.
-- Peers, download speed, clock and the time the video ends.
-- Age rating and content warnings when a title starts. They come from IMDb and Wikidata, or Kitsu for anime.
-- Title logo, tracks and source when you pause.
+The picture at the top of this page shows the player when you pause.
+
+- Resolution, codec, frame rate, HDR format and audio format are read from the video that's playing, not from the release name.
+- The top bar shows peers, download speed, the clock and the time the video ends.
+- When a title starts, its age rating and content warnings appear for a moment. They come from IMDb and Wikidata, or Kitsu for anime.
+- Pausing shows the title logo, the audio and subtitle tracks, the file size and the source. Subtitles move up while this is on screen, so the two don't overlap.
+
+### Skip intro, recap and credits
+
+Click the button to skip, or × to keep watching. The parts you can skip are also marked on the seek bar. A setting skips intros and recaps automatically; credits always wait for your click.
+
+![The Skip credits button above the seek bar, with the credits marked on it](./images/screenshots/skip-credits.jpg)
+
+The times come from the file's chapters and from free databases that viewers fill in. [How skipping works](#how-skipping-works) explains how they are chosen and when they can be wrong.
+
+### Stream list
+
+Each stream is a card with the quality and HDR format on top, and the size, codec, audio, seeders and languages below. The last used and downloaded streams are at the top of the list.
+
+![The page of a film, with its streams as cards on the right and the quality filter above them](./images/screenshots/stream-list.jpg)
+
+- Pick a quality above the list. The button next to it filters by size, HDR and codec, and sorts by seeders or size.
+- The filters go by what the add-on wrote about each stream. One that doesn't mention its size or codec is hidden when you filter by that.
+- To get Stremio's own list back, turn off **Stream Cards** in the settings.
+
+### Downloads
+
+The button next to play saves a stream to your computer. The Downloads page in the sidebar lists everything you saved, and your downloads are also on the home page, below Continue Watching.
+
+![The Downloads page, with one film downloading and three finished ones below it](./images/screenshots/downloads.jpg)
+
+- Pause and continue whenever you like. Unfinished downloads continue the next time you start the app.
+- Play a video from this page, even while it's still downloading.
+- When you play a stream you downloaded, the saved file is used.
+- Search and sort the list, or select several videos and delete them together.
+- Choose the download folder at the top of the page.
+
+Live streams and YouTube videos can't be downloaded.
+
+### Watch Together
+
+Click the people icon in the top bar, create a room and send the code to your friends. When the host opens a movie or episode, it opens for everyone, and play, pause, skipping and speed stay in step.
+
+![A film playing next to the Watch Together panel, with three people in the room and one of them talking](./images/screenshots/watch-together.jpg)
+
+**Staying in sync**
+
+- If someone is still loading, the others wait.
+- If you pause or skip on your own, only your video changes. **Catch up to host** brings you back.
+- The host can make others co-hosts, mute people, or let everyone control the video.
+- A 3-2-1 start begins the video for everyone at once.
+
+**Voice chat**
+
+- The mic button is next to the people icon, and the panel shows who's talking.
+- Voices and the video have their own volume, and the video gets quieter while someone talks.
+- Use headphones, or the others may hear your video.
+- Voice doesn't work on every network, because there's no server to help when two people can't reach each other directly.
+
+**What everyone needs**
+
+- Everyone needs this app and their own add-ons.
+- If the same file isn't in your add-ons, the closest one opens, and you can still pick another.
+- If someone has a different cut, the panel shows how much longer or shorter it is, and you can shift your video to match.
+
+There's no account and no server of ours. [Privacy](#privacy) explains what is sent and who can see it.
 
 ### Subtitle styles
 
-Add-on subtitles can be shown in four styles. Default looks like embedded subtitles and follows the color, outline, size and position from Stremio's settings. Embedded subtitles only follow those settings, and picture-based ones (PGS) can't be restyled at all.
+Add-on subtitles have four styles, at the bottom right of the subtitle menu: Default, Classic, Yellow and Boxed.
 
-<img src="./images/screenshots/subtitle-styles.jpg" width="640" alt="Subtitles menu with the Default, Classic, Yellow and Boxed styles">
+![The subtitle menu in the player, with the languages, the delay, size and position, and the four styles](./images/screenshots/subtitle-styles.jpg)
+
+Default looks like embedded subtitles and follows the color, outline, size and position from Stremio's settings. Embedded subtitles only follow those settings, and picture-based ones (PGS) can't be restyled at all.
 
 ### Night mode
 
 A switch in the audio menu that makes loud parts quieter and quiet parts louder. The audio delay is in the same menu.
 
-<img src="./images/screenshots/night-mode.jpg" width="640" alt="Audio menu with the delay and night mode">
+![The audio menu in the player, with the track, the delay and night mode turned on](./images/screenshots/night-mode.jpg)
 
 ### Clear Cache
 
-Torrents you stream are saved on your disk while you watch. Under Settings > Player you can see how much space they take up and delete them. Your library, watch progress and downloads are kept.
-
-<img src="./images/screenshots/clear-cache.jpg" width="640" alt="Clear Cache setting with 2.4 GB saved">
+Torrents you stream are saved on your disk while you watch. **Clear Cache** in the Player settings shows how much space they take up and deletes them. Your library, watch progress and downloads are kept.
 
 ### From Stremio Enhanced
 
@@ -92,6 +160,21 @@ On Windows, uninstalling also removes your sign-in and everything else the app s
 - macOS: `~/Library/Application Support/stremio-premium`
 - Linux: `~/.config/stremio-premium`
 
+## Settings and shortcuts
+
+The app has its own group in Stremio's settings, called **Stremio Premium**. The skip buttons, player info, age ratings and stream cards can be turned off there, under **Player**.
+
+![The Player page in the Stremio Premium group of the settings](./images/screenshots/settings.jpg)
+
+These shortcuts work in the built-in player, on top of Stremio's own:
+
+| Shortcut | Action |
+| --- | --- |
+| <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd> | Previous or next chapter |
+| <kbd>Shift</kbd> + <kbd>A</kbd> | Change the aspect ratio |
+| <kbd>I</kbd> | Show or hide the stats overlay |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> | Open the shader menu |
+
 ## How skipping works
 
 If the file has chapters with names like "Opening" or "Credits", the app uses those. They're exact for your copy.
@@ -118,7 +201,28 @@ It doesn't work, or not well, when:
 
 You can add missing times or correct wrong ones on [IntroDB](https://introdb.app) and [TheIntroDB](https://theintrodb.org).
 
-## Build
+## Privacy
+
+There's no account and no server for this app. Besides Stremio and your add-ons, it contacts these services:
+
+| Used for | Service | What it gets |
+| --- | --- | --- |
+| Skip times | IntroDB, TheIntroDB and SkipDB, and AniSkip for anime | The title's ID, the season and episode, and the length of the video |
+| Age ratings | Tiffara (for IMDb's ratings), Wikidata, and Kitsu for anime | The title's ID |
+| Matching anime IDs | ani.zip and arm.haglund.dev | The title's ID |
+| Watch Together | Public Nostr relays | Messages encrypted with the room code |
+| Voice chat | A Cloudflare server that helps people find each other | Nothing besides your IP address |
+| Updates, marketplace and shaders | GitHub | Nothing besides your IP address |
+
+Like every website you open, these services can see your IP address. Nothing about your Stremio account is sent to them. FFmpeg is downloaded once if you don't have it. Themes and plugins you install can contact other services.
+
+In Watch Together:
+
+- The relays can't see what you watch.
+- Stream links are never sent.
+- Voice goes directly between the people in the room, so they can see each other's IP address.
+
+## Build from source
 
 Requires Node.js 20+.
 
@@ -133,7 +237,7 @@ Package installers with `npm run build:win`, `build:mac:arm64`, `build:mac:x64` 
 
 ## Contributing
 
-Issues and pull requests are welcome, see the [contributing guide](.github/CONTRIBUTING.md). Please report security problems as described in the [security policy](.github/SECURITY.md).
+Issues and pull requests are welcome. You can [report a bug](https://github.com/tr33k/stremio-premium/issues/new?template=bug_report.md) or [request a feature](https://github.com/tr33k/stremio-premium/issues/new?template=feature_request.md), and the [contributing guide](.github/CONTRIBUTING.md) explains how to send changes. Please report security problems as described in the [security policy](.github/SECURITY.md).
 
 ## Credits
 
@@ -143,7 +247,7 @@ Powered by [Stremio Web](https://github.com/Stremio/stremio-web), [mpv](https://
 
 Skip times by [IntroDB](https://introdb.app), [TheIntroDB](https://theintrodb.org), [AniSkip](https://github.com/aniskip) and [SkipDB](https://skipdb.tv), whose data is available under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 
-Screenshots show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+The screenshots show [Sintel](https://durian.blender.org) and other open movies, © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 ## License
 

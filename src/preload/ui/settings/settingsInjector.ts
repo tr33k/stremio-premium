@@ -83,9 +83,12 @@ export function checkSettings() {
     settingsBuilder.addCategory("Plugins", "enhanced", getPluginIcon(), "plugins");
     settingsBuilder.addCategory("Community Marketplace", "enhanced", getMarketplaceIcon(), "marketplace");
     settingsBuilder.addCategory("Player", "enhanced", getPlayerIcon(), "player");
+    settingsBuilder.addCategory("Downloads", "enhanced", "", "downloads"); // opened from the main sidebar, see downloadsNav.ts
     settingsBuilder.addCategory("Controller", "enhanced", getControllerIcon(), "controller");
     settingsBuilder.addCategory("Client Updates", "enhanced", getUpdateIcon(), "updates");
     settingsBuilder.addCategory("About", "enhanced", getAboutIcon(), "about");
+    // the last one, so a page that Stremio makes after this can be built right away
+    Helpers.waitForElm(SELECTORS.ABOUT_CATEGORY).then(() => { buildingSince = 0; }).catch(() => {});
     
     settingsBuilder.addButton("Open Themes Folder", "openthemesfolderBtn", SELECTORS.THEMES_CATEGORY, "themes");
     settingsBuilder.addButtons([

@@ -1,7 +1,7 @@
 import { app } from "electron";
 import { createReadStream, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { basename, extname, join } from "path";
-import { randomBytes } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import http from "http";
 import { AddressInfo } from "net";
 import { getLogger } from "./logger";
@@ -18,9 +18,12 @@ export interface DownloadMeta {
     episode?: number | null;
     title?: string | null; // episode title
     poster?: string | null;
+    streamId?: string | null; // which stream it was, for the button in the stream list
+    player?: string | null;   // Stremio's link that plays it (#/player/...)
 }
 
 export interface LibraryEntry extends DownloadMeta {
+    source?: string; // where it came from, see sourceKey
     path: string;
     size: number;
     token: string;
@@ -41,6 +44,23 @@ const CONTENT_TYPES: Record<string, string> = {
     ".ts": "video/mp2t",
 };
 
+const TORRENT_FILE = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/([0-9a-f]{40})\/(\d+)\/?(?:\?|$)/i;
+const TORRENT_CREATE = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/([0-9a-f]{40})\/create(?:\?|$)/i;
+// Stremio plays streams that need special headers through the streaming server
+const PROXIED = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/proxy\/([^/]+)(\/.*)$/i;
+
+// one of ours. Stremio remembers it, and the port is another one after a restart
+const OWN_FILE = /^http:\/\/127\.0\.0\.1:\d+\/file\/([0-9a-f]{32})\//;
+
+// The same for every address of a stream. A hash, because links can be very long.
+function sourceKey(url: string): string {
+    const torrent = TORRENT_FILE.exec(url);
+    if (torrent) return `${torrent[1].toLowerCase()}/${torrent[2]}`;
+    const proxied = PROXIED.exec(url);
+    const original = proxied ? `${new URLSearchParams(proxied[1]).get("d")}${proxied[2]}` : url;
+    return createHash("sha256").update(URL.canParse(original) ? new URL(original).href : original).digest("hex");
+}
+
 /**
  * Remembers downloaded files and serves them on 127.0.0.1 so Stremio's player can play them.
  * The server is also a minimal Stremio stream addon (/manifest.json, /stream/:type/:id.json),
@@ -51,6 +71,7 @@ class DownloadLibrary {
     private entries: LibraryEntry[] | null = null;
     private server: http.Server | null = null;
     private baseUrl: Promise<string> | null = null;
+    private base: string | null = null; // set once the server listens
 
     private get filePath(): string {
         return join(app.getPath("userData"), "downloads-library.json");
@@ -76,8 +97,15 @@ class DownloadLibrary {
         return this.load().filter(e => existsSync(e.path));
     }
 
-    public add(meta: DownloadMeta, path: string): void {
-        const entries = this.load().filter(e => e.videoId !== meta.videoId && e.path !== path);
+    /** Gets ready to play downloads instead of their streams. */
+    public start(): void {
+        if (this.load().length) void this.serverUrl().catch(err => logger.error(`Could not serve downloads: ${err}`));
+    }
+
+    public add(meta: DownloadMeta, path: string, url: string): void {
+        // another version of the same video is kept next to it
+        const same = (e: LibraryEntry) => e.videoId === meta.videoId && (e.streamId ?? null) === (meta.streamId ?? null);
+        const entries = this.load().filter(e => !same(e) && e.path !== path);
         entries.push({
             videoId: meta.videoId,
             metaId: meta.metaId,
@@ -87,6 +115,9 @@ class DownloadLibrary {
             episode: meta.episode ?? null,
             title: meta.title ?? null,
             poster: meta.poster ?? null,
+            streamId: meta.streamId ?? null,
+            player: meta.player ?? null,
+            source: sourceKey(url),
             path,
             size: statSync(path).size,
             token: randomBytes(16).toString("hex"),
@@ -94,6 +125,49 @@ class DownloadLibrary {
         });
         this.entries = entries;
         this.save();
+        this.start();
+    }
+
+    /** Where to play a stream from when it's downloaded, null when it isn't. */
+    public localUrl(url: string): string | null {
+        if (!this.base || !this.load().length) return null;
+        const token = OWN_FILE.exec(url)?.[1];
+        const key = sourceKey(url);
+        const entry = this.load().find(e => (token ? e.token === token : e.source === key) && existsSync(e.path));
+        return entry ? this.fileUrl(this.base, entry) : null;
+    }
+
+    /**
+     * Same for what the page asks the streaming server before and while it plays.
+     * Any of these would start the torrent again.
+     */
+    public redirect(url: string, body?: Buffer): string | null {
+        const create = TORRENT_CREATE.exec(url);
+        if (create) return this.createdUrl(create[1].toLowerCase(), body);
+        if (/^[^?]*\/opensubHash\?/.test(url)) {
+            const request = new URL(url);
+            const local = this.localUrl(request.searchParams.get("videoUrl") ?? "");
+            if (!local) return null;
+            request.searchParams.set("videoUrl", local);
+            return request.href;
+        }
+        return TORRENT_FILE.test(url) ? this.localUrl(url) : null;
+    }
+
+    // The page opens the torrent first, and may ask which of its files is the right one
+    private createdUrl(infoHash: string, body?: Buffer): string | null {
+        const entries = this.load().filter(e => e.source?.startsWith(`${infoHash}/`) && existsSync(e.path));
+        if (!this.base || !entries.length) return null;
+        let guess: { season?: number; episode?: number } | false | undefined;
+        try {
+            guess = JSON.parse(body?.toString() ?? "").guessFileIdx;
+        } catch {
+            return null;
+        }
+        const entry = guess
+            ? entries.find(e => (e.season ?? null) === (guess.season ?? null) && (e.episode ?? null) === (guess.episode ?? null))
+            : entries[0];
+        return entry ? `${this.base}/create/${entry.source!.split("/")[1]}` : null;
     }
 
     public async list(metaId: string): Promise<LibraryItem[]> {
@@ -112,13 +186,17 @@ class DownloadLibrary {
             .map(e => ({ ...e, size: statSync(e.path).size, playUrl: this.fileUrl(base, e) }));
     }
 
+    public savedStreams(): { streamId: string; path: string }[] {
+        return this.available().flatMap(({ streamId, path }) => streamId ? [{ streamId, path }] : []);
+    }
+
     public paths(): Set<string> {
         return new Set(this.load().map(e => e.path));
     }
 
-    /** Deletes the file from disk and forgets it. */
-    public remove(videoId: string): boolean {
-        const entry = this.load().find(e => e.videoId === videoId);
+    /** Deletes the file from disk and forgets it. With a stream id or path only that version of the video. */
+    public remove(videoId: string, version?: string): boolean {
+        const entry = this.load().find(e => e.videoId === videoId && (!version || e.streamId === version || e.path === version));
         if (!entry) return false;
         if (existsSync(entry.path)) unlinkSync(entry.path);
         this.entries = this.load().filter(e => e !== entry);
@@ -142,7 +220,8 @@ class DownloadLibrary {
             this.server.listen(0, "127.0.0.1", () => {
                 const { port } = this.server!.address() as AddressInfo;
                 logger.info(`Serving downloads on http://127.0.0.1:${port}`);
-                resolve(`http://127.0.0.1:${port}`);
+                this.base = `http://127.0.0.1:${port}`;
+                resolve(this.base);
             });
         });
         return this.baseUrl;
@@ -168,6 +247,9 @@ class DownloadLibrary {
                 catalogs: [],
             });
         }
+
+        const created = url.pathname.match(/^\/create\/(\d+)$/);
+        if (created) return json({ guessedFileIdx: Number(created[1]) });
 
         const stream = url.pathname.match(/^\/stream\/([^/]+)\/([^/]+)\.json$/);
         if (stream) {

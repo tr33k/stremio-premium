@@ -24,12 +24,14 @@ const E = "(?![A-Za-z0-9])";
 const re = (body: string) => new RegExp(`${B}(?:${body})${E}`, "i");
 
 function resolution(text: string): string {
-    if (re("2160p|4k|uhd|3840x2160").test(text)) return "4K";
+    if (re("2160p|3840x2160").test(text)) return "4K";
     if (re("1440p|2560x1440").test(text)) return "1440p";
     if (re("1080p|1080i|1920x1080|fhd").test(text)) return "1080p";
     if (re("720p|1280x720").test(text)) return "720p";
     if (re("576p").test(text)) return "576p";
     if (re("480p").test(text)) return "480p";
+    // last, "1080p UHD BluRay" and "4K Remastered 1080p" aren't 4K
+    if (re("4k|uhd").test(text)) return "4K";
     return "";
 }
 

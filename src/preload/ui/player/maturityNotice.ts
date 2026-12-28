@@ -9,7 +9,7 @@ import { STORAGE_KEYS } from "../../../constants";
 import { getLogger } from "../../../utils/logger";
 import { readFlag, writeFlag } from "../../../utils/flags";
 import { createFeatureLoop } from "./featureLoop";
-import { PLAYER_CONTAINER, PLAYER_NAV, STATUS_RESERVE_VAR, getVideo, isPlayerRoute, routeIds, titleIdFromRoute } from "./playerPage";
+import { PARTY_WIDTH_VAR, PLAYER_CONTAINER, PLAYER_NAV, STATUS_RESERVE_VAR, getVideo, isPlayerRoute, routeIds, titleIdFromRoute } from "./playerPage";
 
 const logger = getLogger("MaturityNotice");
 
@@ -295,7 +295,7 @@ function injectStyles(): void {
             align-items: center;
             gap: 1rem;
             /* the status text ends 6rem from the right */
-            max-width: calc(100vw - var(--emn-left, 2rem) - var(${STATUS_RESERVE_VAR}, 0px) - 7.5rem);
+            max-width: calc(100% - var(--emn-left, 2rem) - var(${STATUS_RESERVE_VAR}, 0px) - var(${PARTY_WIDTH_VAR}, 0px) - 7.5rem);
             color: var(--player-foreground-color, rgba(255, 255, 255, 0.9));
             text-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
             pointer-events: none;

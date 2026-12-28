@@ -126,6 +126,9 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "To talk to your friends in Watch Together."
+      },
       "extraResources": [
         {
           "from": "resources/libmpv/mac-${arch}",

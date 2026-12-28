@@ -3,6 +3,7 @@
 import { isAutoSkipEnabled, isSkipSegmentsEnabled, setAutoSkipEnabled, setSkipSegmentsEnabled } from "../player/skipSegments";
 import { isPlayerInfoEnabled, setPlayerInfoEnabled } from "../player/info/playerInfoOverlay";
 import { isMaturityNoticeEnabled, setMaturityNoticeEnabled } from "../player/maturityNotice";
+import { isStreamCardsEnabled, setStreamCardsEnabled } from "../streams/streamFilter";
 
 interface FeatureToggle {
     id: string;
@@ -54,6 +55,18 @@ export const FEATURE_TOGGLE_GROUPS: ToggleGroup[] = [
                 description: "When a title starts, briefly show its age rating (e.g. PG-13 or 16+) and why (violence, language, ...) in the top left. Uses IMDb Parents Guide votes and Wikidata.",
                 get: isMaturityNoticeEnabled,
                 set: setMaturityNoticeEnabled,
+            },
+        ],
+    },
+    {
+        title: "Streams",
+        toggles: [
+            {
+                id: "streamcardsToggle",
+                label: "Stream Cards",
+                description: "Show streams as cards, with quality and HDR on top and size, codec, audio, seeders and languages below. Turn it off for Stremio's own look.",
+                get: isStreamCardsEnabled,
+                set: setStreamCardsEnabled,
             },
         ],
     },

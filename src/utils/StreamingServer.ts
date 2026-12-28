@@ -5,7 +5,6 @@ import { getLogger } from "./logger";
 import Properties from "../core/Properties";
 import https from "https";
 import { homedir } from "os";
-import { shell } from "electron";
 import { FFMPEG_URLS, MACOS_FFPROBE_URLS, SERVER_JS_URL } from "../constants";
 
 // percent is null when we don't know the size
@@ -52,19 +51,8 @@ class StreamingServer {
         return MACOS_FFPROBE_URLS[process.arch];
     }
 
-    public static getStreamingServerDir(): string {
-        return this.streamingServerDir;
-    }
-
     public static serverJsExists(): boolean {
         return existsSync(this.serverScriptPath);
-    }
-
-    public static openStreamingServerDir(): void {
-        if (!existsSync(this.streamingServerDir)) {
-            mkdirSync(this.streamingServerDir, { recursive: true });
-        }
-        shell.openPath(this.streamingServerDir);
     }
 
     // Looks through PATH ourselves. where.exe takes ~170ms and blocks the main process,

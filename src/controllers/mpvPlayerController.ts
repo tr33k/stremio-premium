@@ -15,6 +15,7 @@ import { thumbnailController } from './thumbnailController';
 import { openExternalUrlOrPlaylist } from './externalPlayerController';
 import { subtitleProxyController } from './subtitleProxyController';
 import { ChapterInfo, PlaybackStats, PlayerEnhancementPrefs, SubtitleStyle } from '../interfaces/PlayerEnhancements';
+import DownloadLibrary from '../utils/DownloadLibrary';
 
 const logger = getLogger('MpvPlayerController');
 
@@ -231,6 +232,7 @@ class MpvPlayerController {
     private lastResizedWidth = 0;
     private lastResizedHeight = 0;
     private lastResizedHdr: boolean | null = null;
+    private videoInset = 0; // what the page keeps free next to the video
     private resizeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     private displaySupportsHdr = false;
     private displayRefreshRate = 0;
@@ -265,6 +267,8 @@ class MpvPlayerController {
     private subScale: number | null = null;
     private subSizeStep = DEFAULT_SUB_SIZE_STEP;
     private lastStremioSubScale: number | null = null;
+    private subLift = 0; // percent of the height at the bottom that subtitles have to stay above
+    private stremioSubPos = 100;
     private subStyle: SubtitleStyle = 'default'; // only saved here, the page draws add-on subtitles
     private nightModeEnabled = false;
 
@@ -442,7 +446,7 @@ class MpvPlayerController {
             if (bounds.width > 0 && bounds.height > 0) {
                 const scaleFactor = screen.getDisplayMatching(bounds)?.scaleFactor || 1;
                 this.updateSurfaceTarget(
-                    Math.round(bounds.width * scaleFactor),
+                    Math.max(16, Math.round(bounds.width * scaleFactor) - this.videoInset),
                     Math.round(bounds.height * scaleFactor),
                     this.displaySupportsHdr
                 );
@@ -911,7 +915,8 @@ class MpvPlayerController {
             this.rendererReady = Boolean(ready);
         });
 
-        ipcMain.on(ENHANCED_API.MPV.RESIZE, (_event, width: number, height: number, displayHdr?: boolean) => {
+        ipcMain.on(ENHANCED_API.MPV.RESIZE, (_event, width: number, height: number, displayHdr?: boolean, inset?: number) => {
+            this.videoInset = Number.isFinite(inset) ? Math.max(0, Number(inset)) : 0;
             if (!this.available || !this.mpv) return;
             this.updateSurfaceTarget(width, height, typeof displayHdr === 'boolean' ? displayHdr : this.displaySupportsHdr);
         });
@@ -1025,6 +1030,11 @@ class MpvPlayerController {
             this.subStyle = parseSubStyle(style);
             this.savePlayerPrefs();
             return this.subStyle;
+        });
+
+        ipcMain.on(ENHANCED_API.MPV.SET_SUB_LIFT, (_event, percent: unknown) => {
+            this.subLift = typeof percent === 'number' && Number.isFinite(percent) ? Math.max(0, Math.min(60, percent)) : 0;
+            if (this.available) this.applySubPos();
         });
 
         ipcMain.handle(ENHANCED_API.MPV.SET_NIGHT_MODE, (_event, enabled: unknown) => {
@@ -1287,6 +1297,11 @@ class MpvPlayerController {
         }
 
         if (cmdName === 'loadfile') {
+            const downloaded = DownloadLibrary.localUrl(cmdArgs[0]);
+            if (downloaded) {
+                logger.info('Playing the downloaded file');
+                cmdArgs[0] = downloaded;
+            }
             this.mediaEpoch += 1;
             this.awaitingPlayback = true;
             this.heldTimePos = null;
@@ -1367,6 +1382,12 @@ class MpvPlayerController {
             }
         }
 
+        if (name === 'sub-pos' && typeof value === 'number' && fromShell) {
+            this.stremioSubPos = value;
+            this.applySubPos();
+            return;
+        }
+
         // Prefer zero-copy hardware decoding when Stremio enables HW decoding (avoids 25 MB/frame
         // 4K 10-bit P010 GPU->CPU->GPU readback/upload stalls on integrated GPUs).
         if (name === 'hwdec' && typeof value === 'string') {
@@ -1385,6 +1406,10 @@ class MpvPlayerController {
         }
 
         this.mpv.property(name, value);
+    }
+
+    private applySubPos(): void {
+        this.mpv?.property('sub-pos', Math.min(this.stremioSubPos, 100 - this.subLift));
     }
 
     private emitVideoReadyIfPending(): void {
@@ -1513,7 +1538,8 @@ class MpvPlayerController {
 
                 this.sendShellEvent('mpv-prop-change', {
                     name: event.name,
-                    data,
+                    // Stremio saves this as the user's position, so it doesn't get to see ours
+                    data: event.name === 'sub-pos' && this.subLift ? this.stremioSubPos : data,
                 });
                 break;
             }

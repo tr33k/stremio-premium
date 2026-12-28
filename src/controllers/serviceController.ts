@@ -32,10 +32,6 @@ export function setupServiceController(userDataPath: string) {
             logger.error(`Failed to save autokill service flag: ${err}`);
         }
     });
-
-    ipcMain.handle(IPC_CHANNELS.GET_AUTOKILL_SERVICE_STATUS, () => {
-        return autokillEnabled;
-    });
 }
 
 export function isAutokillServiceEnabled(): boolean {

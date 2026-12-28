@@ -16,8 +16,15 @@ if ! flatpak info --user org.flatpak.Builder//stable >/dev/null 2>&1; then
 fi
 
 echo "[lint-flatpak] Linting AppStream metainfo..."
-flatpak run --user --filesystem="${ROOT_DIR}" --command=flatpak-builder-lint org.flatpak.Builder \
-    appstream "${ROOT_DIR}/flatpak/${APP_ID}.metainfo.xml"
+# This one opens the links and screenshots in the file, so a short network problem fails it too.
+for attempt in 1 2 3; do
+    flatpak run --user --filesystem="${ROOT_DIR}" --command=flatpak-builder-lint org.flatpak.Builder \
+        appstream "${ROOT_DIR}/flatpak/${APP_ID}.metainfo.xml" && break
+    status=$?
+    [[ "${attempt}" == 3 ]] && exit "${status}"
+    echo "[lint-flatpak] AppStream check failed, trying again in 20 seconds..."
+    sleep 20
+done
 
 echo "[lint-flatpak] Linting Flathub manifest..."
 flatpak run --user --filesystem="${ROOT_DIR}" --command=flatpak-builder-lint org.flatpak.Builder \

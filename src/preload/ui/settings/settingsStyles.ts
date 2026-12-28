@@ -4,12 +4,17 @@
 // Stremio Web release and kept breaking these pages. Layout classes get copied at
 // runtime (settingsBuilder), rows/buttons/links use the fixed classes below.
 // Colours use the 5.1 variable names with the old ones as fallback.
+import { DOWNLOAD_MANAGER_STYLES } from "./downloadManager";
+
 export const SETTINGS_STYLE_ID = "enhanced-settings-style";
 
-export const SETTINGS_STYLES = `
+export const SETTINGS_STYLES = `${DOWNLOAD_MANAGER_STYLES}
 .enhanced-page-container { display: none; }
 .enhanced-open:not(.enhanced-searching) .enhanced-page-container { display: block; }
 .enhanced-open:not(.enhanced-searching) [class*="pane-"] > :not(.enhanced-page-container) { display: none !important; }
+
+/* "Show the time on the player", our player has its own clock. Its row and search result */
+[class*="settings-content-"] :is([data-row="clock"], [data-target="clock"]) { display: none !important; }
 
 :where(.enhanced-page) {
     display: flex;
@@ -80,6 +85,7 @@ export const SETTINGS_STYLES = `
 #enhanced[data-show="plugins"] > .enhanced-category:not([data-category="plugins"]),
 #enhanced[data-show="marketplace"] > .enhanced-category:not([data-category="marketplace"]),
 #enhanced[data-show="player"] > .enhanced-category:not([data-category="player"]),
+#enhanced[data-show="downloads"] > .enhanced-category:not([data-category="downloads"]),
 #enhanced[data-show="controller"] > .enhanced-category:not([data-category="controller"]),
 #enhanced[data-show="about"] > .enhanced-category:not([data-category="about"]),
 #enhanced[data-show="updates"] > .enhanced-category:not([data-category="updates"]) { display: none; }

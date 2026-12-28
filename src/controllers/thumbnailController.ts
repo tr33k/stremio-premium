@@ -152,10 +152,6 @@ class ThumbnailController {
         }
     }
 
-    public isEnabled(): boolean {
-        return this.enabled;
-    }
-
     public setSource(url: string | null): void {
         if (url === this.currentUrl) {
             return;

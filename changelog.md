@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New: streams are shown as cards, with quality, HDR, size, codec, audio, seeders and languages easy to read. The last used, downloading and downloaded ones are at the top. You can turn it off in Settings > Player.
+- New: filter streams by quality, size, HDR and codec, and sort them by seeders or size, right above the stream list. Your choice is remembered.
+- New: download button next to play on every stream, with pause and continue, and a Downloads page in the sidebar with the folder, speed, time left and everything you saved. You can play videos from that page, even before they are finished. Unfinished downloads continue when you start the app again, and a downloaded stream plays from the saved file. Your downloads are on the home page, below Continue Watching, and a running one shows how far it is.
+- New: Watch Together. Create a room from the top bar and send the code to your friends: titles open for everyone, and play, pause, skipping and speed stay in step. When someone is still loading, the others wait. The host is in control, can make others co-hosts, mute people, or let everyone control. If you pause or skip on your own, a button brings you back to the host. Everyone uses their own add-ons, and if yours don't have the same file, the closest one opens.
+- Watch Together keeps everyone within a few hundredths of a second. After a skip or loading, all start again at the same moment. Someone with a slow connection doesn't hold up the others all the time.
+- New in Watch Together: voice chat with a mic button in the player (the video gets quieter while someone talks), separate volume bars for voices and the video, names that light up while someone talks, and a 3-2-1 start for everyone at once.
+- Player info no longer shows 4K for names like "1080p UHD BluRay" when the file itself can't be read.
+- Removed "Show the time on the player" from Stremio's player settings. The player has its own clock already.
+- Subtitles move up while the media info is on screen, so they do not overlap, and back down after it
+
 ## 1.0.2
 
 More accurate skip buttons, videos that start faster, and a way to clear the cache.

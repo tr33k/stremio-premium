@@ -55,68 +55,6 @@ class Helpers {
         });
     }
 
-    public static waitForElmByXPath(xpath: string, timeout: number = TIMEOUTS.ELEMENT_WAIT): Promise<Node> {
-        return new Promise((resolve, reject) => {
-            const evaluateXPath = (): Node | null => {
-                const result = document.evaluate(
-                    xpath, 
-                    document, 
-                    null, 
-                    XPathResult.FIRST_ORDERED_NODE_TYPE, 
-                    null
-                );
-                return result.singleNodeValue;
-            };
-    
-            const existingElement = evaluateXPath();
-            if (existingElement) {
-                return resolve(existingElement);
-            }
-            
-            const observer = new MutationObserver(() => {
-                const element = evaluateXPath();
-                if (element) {
-                    observer.disconnect();
-                    resolve(element);
-                }
-            });
-    
-            observer.observe(document.body, {
-                childList: true,
-                subtree: true
-            });
-    
-            setTimeout(() => {
-                observer.disconnect();
-                reject(new Error(`Timeout waiting for element with XPath: ${xpath}`));
-            }, timeout);
-        });
-    }    
-
-    public static waitForTitleChange(timeout: number = TIMEOUTS.ELEMENT_WAIT): Promise<string> {
-        return new Promise((resolve, reject) => {
-            const headElement = document.querySelector('head');
-            if (!headElement) {
-                return reject(new Error('Head element not found'));
-            }
-
-            const observer = new MutationObserver(() => {
-                observer.disconnect();
-                resolve(document.title);
-            });
-            
-            observer.observe(headElement, {
-                subtree: true,
-                childList: true,
-            });
-            
-            setTimeout(() => {
-                observer.disconnect();
-                reject(new Error('Timeout waiting for document.title to change'));
-            }, timeout);
-        });
-    }
-
     public static async getStreamURL(): Promise<string | undefined> {
         const playerState = await PlaybackState.getPlayerState();
         if (!playerState) {
@@ -126,15 +64,6 @@ class Helpers {
         return playerState.stream?.content?.url;
     }
     
-    public static async getNextVideo() {
-        const playerState = await PlaybackState.getPlayerState();
-        if (!playerState) {
-            logger.error("Failed to get player state.");
-            return undefined;
-        }
-    
-        return playerState?.nextVideo?.deepLinks.player;
-    }
 
     /**
      * Patches React DOM methods in the PAGE context to prevent
@@ -260,16 +189,6 @@ class Helpers {
                 reject(err);
             }
         });
-    }
-
-    public static getElementByXpath(path: string): Node | null {
-        return document.evaluate(
-            path, 
-            document, 
-            null, 
-            XPathResult.FIRST_ORDERED_NODE_TYPE, 
-            null
-        ).singleNodeValue;
     }
 
     public static getFileNameFromUrl(url: string): string {

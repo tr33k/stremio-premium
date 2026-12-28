@@ -8,6 +8,12 @@ export const STATUS_WIDTH_VAR = "--enhanced-status-width";
 // same, but never less than the full status text takes. for things that shouldn't re-wrap
 // while the peers and speed are still coming in
 export const STATUS_RESERVE_VAR = "--enhanced-status-reserve";
+// the Watch Together button, between the status text and fullscreen
+export const PARTY_WIDTH_VAR = "--enhanced-party-width";
+// add-on subtitles, Stremio draws them as html
+export const SUBS_LAYER = '[class*="video-container"] div[style*="pointer-events: none"][style*="text-align: center"]';
+// they stay above this much of the bottom
+export const SUBS_LIFT_VAR = "--enhanced-subs-lift";
 export const PLAYER_NAV = `${PLAYER_CONTAINER} [class*="player-nav"]`;
 
 export function isPlayerRoute(): boolean {

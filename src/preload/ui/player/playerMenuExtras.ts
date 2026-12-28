@@ -4,7 +4,7 @@
 import { PlayerEnhancementPrefs, SubtitleStyle } from "../../../interfaces/PlayerEnhancements";
 import { mpvPlayerAPI } from "../../api/mpvPlayer";
 import { evalWithin } from "../stremioCore";
-import { isPlayerRoute } from "./playerPage";
+import { SUBS_LAYER, isPlayerRoute } from "./playerPage";
 
 const STYLE_ID = "enhanced-menu-extras-styles";
 const SUB_CSS_ID = "enhanced-subtitle-style";
@@ -12,7 +12,6 @@ const SUB_MENU = '[class*="subtitles-menu-container-"]';
 const AUDIO_MENU = '[class*="audio-menu-"]';
 // styles are for add-on subtitles, Stremio draws those as html. the ones inside the video
 // are drawn by mpv and stay as they are
-const SUBS_LAYER = '[class*="video-container"] div[style*="pointer-events: none"][style*="text-align: center"]';
 const HTML_SUBS = `${SUBS_LAYER} > div > *`;
 
 // Looks like the subtitles inside the video. Color, outline, bold, size and position come from
@@ -48,55 +47,71 @@ function addStyles(): void {
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-        .eme-style { padding: 0 1.5rem 1rem; }
-        .eme-night { flex: 0 0 auto; order: 99; padding: 0 1.5rem 1rem; }
-        .eme-label { color: var(--foreground-color-primary); margin-bottom: 0.5rem; opacity: 0.6; }
-        .eme-box {
-            box-sizing: border-box;
-            display: flex;
-            align-items: center;
-            height: 3.5rem;
-            border-radius: 3.5rem;
-            background: var(--surface-background-color);
-            color: var(--foreground-color-primary);
-            font-weight: 500;
+        /* Stremio's own clock, we have one and its setting is hidden */
+        [class*="player-clock-"] { display: none !important; }
+        .eme-style { padding: 0 1.5rem 1.25rem; }
+        .eme-night { flex: 0 0 auto; order: 99; padding: 0 1.5rem 1.25rem; }
+        .eme-label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem; color: var(--foreground-color-primary); opacity: 0.6; }
+        .eme-label small { font-size: 0.85rem; opacity: 0.8; }
+        .eme-box { box-sizing: border-box; display: flex; align-items: center; color: var(--foreground-color-primary); font-weight: 500; }
+
+        /* one light piece slides under the chosen style */
+        .eme-style .eme-box { position: relative; height: 4.75rem; padding: 0.25rem; border-radius: 1.25rem; background: var(--surface-background-color); }
+        .eme-style .eme-box::before {
+            content: "";
+            position: absolute;
+            inset: 0.25rem auto 0.25rem 0.25rem;
+            width: calc((100% - 0.5rem) / ${STYLES.length});
+            border-radius: 1rem;
+            background: rgba(255, 255, 255, 0.16);
+            box-shadow: 0 0.15rem 0.5rem rgba(0, 0, 0, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+            transform: translateX(calc(var(--eme-chosen) * 100%));
+            transition: transform 0.3s cubic-bezier(0.3, 0.8, 0.3, 1);
         }
-        .eme-style .eme-box { padding: 0.35rem; }
         .eme-option {
+            position: relative;
             flex: 1 1 0;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
+            gap: 0.35rem;
             height: 100%;
-            border-radius: 3rem;
+            border-radius: 1rem;
             cursor: pointer;
         }
-        .eme-option[aria-checked="true"] { background: rgba(255, 255, 255, 0.15); }
-        .eme-yellow { color: #ffe14d; }
-        .eme-boxed span { padding: 0.15rem 0.6rem; background: rgba(0, 0, 0, 0.75); }
-        .eme-night .eme-box { justify-content: space-between; padding: 0 1.25rem; cursor: pointer; }
-        .eme-switch {
-            position: relative;
-            width: 2.8rem;
-            height: 1.5rem;
-            border-radius: 1.5rem;
-            background: rgba(255, 255, 255, 0.2);
-            transition: background 0.15s;
-        }
+        .eme-option > * { opacity: 0.65; transition: opacity 0.2s; }
+        .eme-option:hover > *, .eme-option[aria-checked="true"] > * { opacity: 1; }
+        .eme-option span { font-size: 0.9rem; line-height: 1.1rem; }
+        .eme-option b { padding: 0 0.4rem; border-radius: 0.25rem; color: #fff; font-size: 1.25rem; line-height: 1.6rem; font-weight: 600; }
+        .eme-default b { font-family: Arial, sans-serif; -webkit-text-stroke: 0.14em #000; paint-order: stroke fill; }
+        .eme-soft b { text-shadow: 0 0 0.15em #000, 0 0.08em 0.2em #000; }
+        .eme-yellow b { color: #ffe14d; }
+        .eme-boxed b { background: rgba(0, 0, 0, 0.75); }
+
+        .eme-night .eme-box { gap: 0.6rem; height: 3.5rem; padding: 0 0.85rem 0 1.1rem; border-radius: 3.5rem; background: var(--surface-background-color); cursor: pointer; }
+        .eme-night svg { flex: none; width: 1.2rem; height: 1.2rem; fill: currentColor; opacity: 0.6; transition: opacity 0.25s; }
+        .eme-night [aria-checked="true"] svg { opacity: 1; }
+        .eme-night span { flex: 1; white-space: nowrap; }
+        .eme-switch { position: relative; flex: none; width: 3rem; height: 1.8rem; border-radius: 1.8rem; background: rgba(255, 255, 255, 0.2); transition: background 0.25s; }
         .eme-switch::after {
             content: "";
             position: absolute;
-            top: 0.2rem;
-            left: 0.2rem;
-            width: 1.1rem;
-            height: 1.1rem;
-            border-radius: 50%;
+            top: 0.15rem;
+            left: 0.15rem;
+            width: 1.5rem;
+            height: 1.5rem;
+            border-radius: 1.5rem;
             background: #fff;
-            transition: transform 0.15s;
+            box-shadow: 0 0.15rem 0.4rem rgba(0, 0, 0, 0.25);
+            transition: transform 0.3s cubic-bezier(0.3, 0.8, 0.3, 1);
         }
-        [aria-checked="true"] > .eme-switch { background: #22b365; }
-        [aria-checked="true"] > .eme-switch::after { transform: translateX(1.3rem); }
+        [aria-checked="true"] > .eme-switch { background: #30d158; }
+        [aria-checked="true"] > .eme-switch::after { transform: translateX(1.2rem); }
         .eme-option:focus-visible, .eme-night .eme-box:focus-visible { outline: 2px solid #fff; }
+        @media (prefers-reduced-motion: reduce) {
+            .eme-style *, .eme-style .eme-box::before, .eme-night *, .eme-switch::after { transition: none !important; }
+        }
         /* room for our row. in a very low window there is none: the subtitle settings scroll
            anyway, but in the audio menu it would push the rest up, so leave it out there */
         @media (max-height: 599px) {
@@ -156,12 +171,12 @@ function onPress(el: HTMLElement, action: () => void): void {
 function createStyleRow(): HTMLElement {
     const row = document.createElement("div");
     row.className = "eme-style";
-    row.innerHTML = `<div class="eme-label">Style (add-on subtitles only)</div><div class="eme-box" role="radiogroup" aria-label="Subtitle style"></div>`;
+    row.innerHTML = `<div class="eme-label">Style<small>Add-on subtitles only</small></div><div class="eme-box" role="radiogroup" aria-label="Subtitle style"></div>`;
     const options = STYLES.map(({ id, label }) => {
         const option = document.createElement("div");
         option.className = `eme-option eme-${id}`;
         option.setAttribute("role", "radio");
-        option.innerHTML = `<span>${label}</span>`;
+        option.innerHTML = `<b aria-hidden="true">Aa</b><span>${label}</span>`;
         onPress(option, () => {
             subStyle = id;
             mark();
@@ -170,7 +185,10 @@ function createStyleRow(): HTMLElement {
         });
         return option;
     });
-    const mark = () => options.forEach((o, i) => o.setAttribute("aria-checked", String(STYLES[i].id === subStyle)));
+    const mark = () => {
+        options.forEach((o, i) => o.setAttribute("aria-checked", String(STYLES[i].id === subStyle)));
+        row.style.setProperty("--eme-chosen", String(STYLES.findIndex((s) => s.id === subStyle)));
+    };
     mark();
     row.lastElementChild!.append(...options);
     return row;
@@ -179,7 +197,7 @@ function createStyleRow(): HTMLElement {
 function createNightRow(): HTMLElement {
     const row = document.createElement("div");
     row.className = "eme-night";
-    row.innerHTML = `<div class="eme-box" role="switch" title="Softens loud scenes and lifts quiet speech"><span>Night mode</span><div class="eme-switch"></div></div>`;
+    row.innerHTML = `<div class="eme-box" role="switch" title="Softens loud scenes and lifts quiet speech"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.8 8.8 0 0 1 9.4 3.5a.7.7 0 0 0-.9-.9 9.9 9.9 0 1 0 12.9 12.9.7.7 0 0 0-.9-.9z"/></svg><span>Night mode</span><div class="eme-switch"></div></div>`;
     const box = row.firstElementChild as HTMLElement;
     const mark = () => {
         box.classList.toggle("checked", nightMode); // setupSwitchAria goes by this class

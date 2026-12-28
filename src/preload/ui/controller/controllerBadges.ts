@@ -227,20 +227,19 @@ export function setupControllerBadges(): void {
     if (initialized) return;
     initialized = true;
 
-    controllerEngine.subscribe(() => {
+    const observer = new MutationObserver(scheduleSync);
+    let watching = false;
+    const sync = () => {
         syncBadgesNow();
-    });
+        const enabled = controllerEngine.getConfig().enabled;
+        if (enabled === watching) return;
+        watching = enabled;
+        if (enabled) observer.observe(document.body, { childList: true, subtree: true });
+        else observer.disconnect();
+    };
+    controllerEngine.subscribe(sync);
 
     window.addEventListener("hashchange", scheduleSync);
 
-    const observer = new MutationObserver(() => {
-        if (controllerEngine.getConfig().enabled) {
-            scheduleSync();
-        }
-    });
-    if (document.body) {
-        observer.observe(document.body, { childList: true, subtree: true });
-    }
-
-    syncBadgesNow();
+    sync();
 }

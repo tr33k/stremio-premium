@@ -1,5 +1,5 @@
 // status bar (top right) + pause card (bottom left)
-import { PLAYER_NAV, STATUS_RESERVE_VAR, STATUS_WIDTH_VAR } from "../playerPage";
+import { PARTY_WIDTH_VAR, PLAYER_NAV, STATUS_RESERVE_VAR, STATUS_WIDTH_VAR, SUBS_LAYER, SUBS_LIFT_VAR } from "../playerPage";
 
 export const ROOT_ID = "enhanced-player-info";
 
@@ -25,7 +25,7 @@ export const OVERLAY_CSS = `
         #${ROOT_ID} .epi-status {
             position: absolute;
             top: 1rem;
-            right: 6rem;
+            right: calc(6rem + var(${PARTY_WIDTH_VAR}, 0px));
             display: flex;
             align-items: center;
             gap: 1.5rem;
@@ -151,6 +151,9 @@ export const OVERLAY_CSS = `
             color: #ffe9b0;
             text-shadow: none;
         }
+        /* 100% is the layer, Stremio already lifts its bottom for the controls and the user's
+           own position. Only what's missing gets added */
+        ${SUBS_LAYER} > div[style*="bottom"] { bottom: max(0px, calc(100% - 100vh + var(${SUBS_LIFT_VAR}, 0px))) !important; }
         #${ROOT_ID} .epi-facts {
             display: flex;
             gap: 1rem;

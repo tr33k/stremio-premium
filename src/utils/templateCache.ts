@@ -24,13 +24,6 @@ class TemplateCache {
         return this.cache.get(cacheKey)!;
     }
 
-    /**
-     * Clear the template cache
-     * Useful for development/hot-reloading
-     */
-    public static clear(): void {
-        this.cache.clear();
-    }
 }
 
 export default TemplateCache;
