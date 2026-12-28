@@ -71,7 +71,7 @@ export function readCode(text: string): string | null {
 }
 
 // Not localeCompare, the order must be the same on every computer
-export const lowest = (ids: string[]) => ids.reduce((a, b) => b < a ? b : a);
+export const lowest = (ids: string[]) => ids.reduce((a, b) => b < a ? b : a, ids[0]);
 
 const change = (list: string[], id: string, on: boolean) => on ? [...list.filter(x => x !== id), id].slice(-MAX_MEMBERS) : list.filter(x => x !== id);
 
