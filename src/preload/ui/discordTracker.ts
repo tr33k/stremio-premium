@@ -13,10 +13,6 @@ export const discordTracker = {
         discordTracker.handleNavigation();
     },
 
-    stop: () => {
-        window.removeEventListener('hashchange', discordTracker.handleNavigation);
-    },
-
     handleNavigation: () => {
         if (discordTracker._externalPlayerActive) return;
         void discordTracker._checkWatching();

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'fs';
 import { basename, join } from 'path';
 import https from 'https';
 import http from 'http';
@@ -511,12 +511,4 @@ export class ShaderManager {
             .map((p) => basename(p));
     }
 
-    public static readShaderJsonConfig(path: string): Record<string, any> {
-        if (!existsSync(path)) return {};
-        try {
-            return JSON.parse(readFileSync(path, 'utf8'));
-        } catch {
-            return {};
-        }
-    }
 }

@@ -4,7 +4,7 @@ import Helpers from "../../../utils/Helpers";
 import ExtractMetaData from "../../../utils/ExtractMetaData";
 import { getModsTabTemplate } from "../../../components/marketplace-tab/marketplaceTab";
 import { createMarketplaceCard, type ModMetaData } from "../../../components/marketplace-item/marketplaceItem";
-import { CLASSES, ENHANCED_ROUTE } from "../../../constants";
+import { CLASSES } from "../../../constants";
 import { modController } from "./modController";
 import { settingsBuilder } from "../settings/settingsBuilder";
 import { getLogger } from "../../../utils/logger";
@@ -199,11 +199,4 @@ export async function renderMarketplaceInline(forceReload = false): Promise<void
     } finally {
         container.removeAttribute("data-loading");
     }
-}
-
-export async function browseMods(): Promise<void> {
-    if (!location.hash.startsWith(`${ENHANCED_ROUTE}/marketplace`)) {
-        location.hash = `${ENHANCED_ROUTE}/marketplace`;
-    }
-    await renderMarketplaceInline();
 }

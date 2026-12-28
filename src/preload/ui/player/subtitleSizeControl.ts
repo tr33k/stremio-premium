@@ -61,10 +61,6 @@ export function setSubtitleSizeStepState(step: number): void {
     }
 }
 
-export function getSubtitleSizeStep(): number {
-    return subtitleSizeStep;
-}
-
 function percentToHtmlFontSize(percent: number): string {
     // Stremio's withHTMLSubtitles uses 100% = 4vmin (75% = 3vmin, 50% = 2vmin).
     // Using continuous vmin instead of Stremio's Math.floor(size / 25) gives smooth 1%/5% steps down to 10%.

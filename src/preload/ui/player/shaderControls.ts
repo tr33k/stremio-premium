@@ -32,17 +32,9 @@ function isEditableTarget(target: EventTarget | null): boolean {
     return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
 }
 
-export function getActiveShaderPreset(): string {
-    return currentShaderPreset;
-}
-
 export function getActiveShaderPresetName(): string {
     const found = shaderPresets.find((p) => p.id === currentShaderPreset);
     return found ? found.name : currentShaderPreset === 'off' ? 'Off (Default)' : currentShaderPreset;
-}
-
-export function getShaderPresets(): ShaderPresetUiData[] {
-    return shaderPresets;
 }
 
 export function setShaderControlsState(preset: string, presets: ShaderPresetUiData[]): void {
