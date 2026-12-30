@@ -124,7 +124,7 @@ function fileName({ name, year, season, episode, title }: PickedStream): string 
 // toasts are put in as HTML
 const escape = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.codePointAt(0)};`);
 let toasts = 0;
-function toast(title: string, message: string, status: "success" | "fail" | "info"): void {
+export function toast(title: string, message: string, status: "success" | "fail" | "info"): void {
     Helpers.createToast(`enhancedDownloadToast${++toasts}`, title, escape(message), status, 5000);
 }
 
@@ -194,6 +194,14 @@ export async function deleteSaved(files: Array<{ videoId: string; version?: stri
         update(key);
     }
     return true;
+}
+
+// Saved files were moved or renamed.
+export async function refreshPaths(): Promise<void> {
+    for (const { streamId, path } of await downloadsAPI.getSavedStreams()) {
+        const known = downloads.get(streamId);
+        if (known) known.path = path;
+    }
 }
 
 export async function stop(id: string): Promise<void> {

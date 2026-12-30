@@ -63,6 +63,7 @@ export const ENHANCED_ROUTE = '#/settings/enhanced';
 // LocalStorage keys
 export const STORAGE_KEYS = {
     PARTY_NAME: 'enhanced_party_name',
+    PARTY_OWN_NAME: 'enhanced_party_own_name',
     PARTY_QUIETER: 'enhanced_party_quieter',
     PARTY_VOICES: 'enhanced_party_voices',
     ENABLED_PLUGINS: 'enabledPlugins',
@@ -131,6 +132,11 @@ export const IPC_CHANNELS = {
     CANCEL_DOWNLOAD: 'cancel-download',
     PAUSE_DOWNLOAD: 'pause-download',
     SHOW_DOWNLOAD: 'show-download',
+    OPEN_DOWNLOAD: 'open-download',
+    RENAME_DOWNLOAD: 'rename-download',
+    MOVE_DOWNLOAD: 'move-download',
+    MOVE_PROGRESS: 'move-progress',
+    DOWNLOAD_NEXT: 'download-next',
     GET_DOWNLOADS_PATH: 'get-downloads-path',
     CHOOSE_DOWNLOAD_FOLDER: 'choose-download-folder',
     GET_DOWNLOADED: 'get-downloaded',

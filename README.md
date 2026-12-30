@@ -71,8 +71,10 @@ The button next to play saves a stream to your computer. The Downloads page in t
 - Pause and continue whenever you like. Unfinished downloads continue the next time you start the app.
 - Play a video from this page, even while it's still downloading.
 - When you play a stream you downloaded, the saved file is used.
-- Search and sort the list, or select several videos and delete them together.
-- Choose the download folder at the top of the page.
+- Episodes of a series are grouped. Search the list, show only movies or series, and sort by name, size or date.
+- Select several videos with Ctrl, Shift or Ctrl + A, then move or delete them together.
+- Right-click a video to rename it, move it to another folder or drive, or open it in another player.
+- Choose the download folder at the top of the page, and see how much space your downloads take up.
 
 Live streams and YouTube videos can't be downloaded.
 
@@ -86,7 +88,10 @@ Click the people icon in the top bar, create a room and send the code to your fr
 
 - If someone is still loading, the others wait.
 - If you pause or skip on your own, only your video changes. **Catch up to host** brings you back.
+- Only the host chooses what everyone watches.
+- When the host closes the video to look for something else, the others wait.
 - The host can make others co-hosts, mute people, or let everyone control the video.
+- **Transfer room** in the room options makes someone else the host.
 - A 3-2-1 start begins the video for everyone at once.
 
 **Voice chat**
@@ -172,6 +177,8 @@ These shortcuts work in the built-in player, on top of Stremio's own:
 | --- | --- |
 | <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd> | Previous or next chapter |
 | <kbd>Shift</kbd> + <kbd>A</kbd> | Change the aspect ratio |
+| <kbd>M</kbd> | In a Watch Together room: microphone on or off |
+| <kbd>Shift</kbd> + <kbd>M</kbd> | In a Watch Together room: mute the video, like <kbd>M</kbd> does outside of one |
 | <kbd>I</kbd> | Show or hide the stats overlay |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> | Open the shader menu |
 

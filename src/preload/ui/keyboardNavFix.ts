@@ -693,6 +693,8 @@ const MAIN_WORLD_NAV_FIX_SCRIPT = `
                 if (this === pendingSpatialTarget && !isPlayerRoute()) {
                     return;
                 }
+                // Stremio jumps to the last used stream, but the stream list has it on top already
+                if (this.hasAttribute('data-last-used')) return;
                 return origScrollIntoView.apply(this, args);
             };
             wrappedScrollIntoView.__isEnhancedScrollPatched = true;

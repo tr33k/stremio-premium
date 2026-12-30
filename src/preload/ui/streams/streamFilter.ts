@@ -18,6 +18,8 @@ const STREAM = '[class*="stream-"]';
 const LABEL = ':scope > [class*="group-label-"]';
 const LAST_USED = "data-last-used"; // Stremio's own mark
 const SECTIONS = "data-enhanced-sections"; // on the groups, when there's something to put on top
+const ADDONS = '[class*="multiselect-menu"][class*="addons-"]'; // Stremio's menu in the header
+const ADDON_OPTION = ':is([class^="menu-popup-"], [class*=" menu-popup-"]) [class*="option-"]';
 const LOOK_MS = 300;
 
 // Above the add-ons. Rows can't leave their add-on's group, so all of this is done with CSS order.
@@ -115,6 +117,7 @@ let bar: HTMLElement | null = null;
 let optionsOpen = false;
 let lookTimer: ReturnType<typeof setInterval> | null = null;
 let queued = false;
+let route = "";
 const observer = new MutationObserver(queue);
 // rows are reused for other streams, so the text is kept to notice that
 const known = new WeakMap<Element, KnownRow>();
@@ -372,8 +375,30 @@ function look(): void {
     apply();
 }
 
+// Stremio keeps the chosen add-on for the next episode. Only its own menu can change that.
+async function showAllAddons(): Promise<void> {
+    const menu = panel?.querySelector(ADDONS);
+    if (!menu || panel!.querySelector(`${GROUPS} > ${GROUP} > [class*="group-label-"]`)) return; // all of them have a heading
+    if (document.querySelector(ADDON_OPTION)) return; // another menu is open
+    menu.querySelector<HTMLElement>('[class*="button"]')?.click();
+    await Promise.resolve(); // opened and closed again before anything is drawn
+    document.querySelector<HTMLElement>(ADDON_OPTION)?.click();
+}
+
+// Every list starts with all streams, at the top
+function startOver(): void {
+    if (location.hash === route) return;
+    route = location.hash;
+    filter = { ...filter, quality: "" };
+    if (!panel?.isConnected) return;
+    void showAllAddons();
+    panel.querySelector(':scope > [class*="body-"]')?.scrollTo(0, 0);
+    queue();
+}
+
 // only looks for the list on the page that has one
 function checkRoute(): void {
+    startOver();
     const onDetails = /^#\/(?:meta)?details?\//.test(location.hash);
     if (onDetails && !lookTimer) {
         lookTimer = setInterval(look, LOOK_MS);

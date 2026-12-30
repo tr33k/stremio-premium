@@ -1,6 +1,7 @@
 // A Watch Together room: who's in it, what's playing and where. There's no server and nobody
 // is in charge of the data. Everyone has all of it, and the change with the highest number wins.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomInt } from "crypto";
+import { Person, isCopy, readPhoto } from "./person";
 import { Relays } from "./relays";
 import type { Signal } from "./voice";
 
@@ -11,6 +12,7 @@ const FIRST_BEATS_MS = [400, 900, 1_600, 2_500, 4_000]; // to get the clocks rig
 const GONE_MS = 25_000;
 const MAX_MEMBERS = 20;
 const MAX_START_IN_MS = 5_000;
+const PHOTO_TRIES = 6; // older versions never say that they have it
 
 // "ready" and "loading" are on the room's video, "picking" has to choose a stream, "away" does something else,
 // "apart" paused or skipped on their own
@@ -36,12 +38,16 @@ export interface Playback {
     at: number; // our clock, when it was at pos. Can be a moment from now, so all start together
 }
 
-// Co-hosts can do what the host does, except for choosing hosts
-export interface Rules { v: number; host: string; cohosts: string[]; muted: string[]; hostOnly: boolean; wait: boolean }
+// Co-hosts can do what the host does, except for giving out roles and choosing what's on.
+// The room goes back to its owner when they were away and someone took over
+export interface Rules { v: number; owner: string; host: string; cohosts: string[]; muted: string[]; hostOnly: boolean; wait: boolean }
 
 export interface Member {
     id: string;
     name: string;
+    photo: string;
+    photoTries: number; // how often we sent them ours
+    hasPhoto: boolean; // they have ours
     status: Status;
     mic: boolean;
     turn: number;
@@ -102,9 +108,11 @@ export class Room {
     public playback: Playback = { v: 0, by: "", turn: 0, title: null, file: null, fresh: false, playing: false, hold: false, rate: 1, pos: 0, at: 0 };
     public turnAt = 0; // when we heard about the title
     public rules: Rules;
+    public isBack = false; // we just got our room back, what we have open counts
     public connected = 0;
     public status: Status = "away";
     public mic = false;
+    public photo = "";
     public onChange: () => void = () => {};
     public onSignal: (from: string, signal: Signal) => void = () => {};
 
@@ -113,11 +121,13 @@ export class Room {
     private readonly lastSeq = new Map<string, number>();
     private readonly timers = new Set<ReturnType<typeof setTimeout>>();
     private readonly beat: ReturnType<typeof setInterval>;
+    private topV = 0; // the highest number anyone used for a playback
     private seq = Date.now(); // someone who comes back has the same id, and has to go on from there
     private statusTurn = 0;
     private statusFor = ""; // the change we said we're ready for
     private duration = 0;
     private greeted = false;
+    private left = false;
     private greetedAt = 0;
 
     constructor(public readonly code: string, public name: string, create: boolean, identity: Buffer, private wasHost = false) {
@@ -130,7 +140,7 @@ export class Room {
             this.onChange();
         });
         // 2 is more than someone has who thought they were alone
-        this.rules = { v: create ? 2 : 0, host: create ? this.id : "", cohosts: [], muted: [], hostOnly: true, wait: true };
+        this.rules = { v: create ? 2 : 0, owner: create ? this.id : "", host: create ? this.id : "", cohosts: [], muted: [], hostOnly: true, wait: true };
         this.beat = setInterval(() => this.tick(), BEAT_MS);
     }
 
@@ -176,7 +186,7 @@ export class Room {
     public makeHost(id: string): void {
         if (!this.isHost || id === this.id) return;
         const { cohosts, muted } = this.rules;
-        this.setRules({ host: id, cohosts: change(change(cohosts, id, false), this.id, true), muted: change(muted, id, false) });
+        this.setRules({ owner: id, host: id, cohosts: change(change(cohosts, id, false), this.id, true), muted: change(muted, id, false) });
     }
 
     public nameOf(id: string): string {
@@ -185,7 +195,7 @@ export class Room {
 
     public setPlayback(change: Partial<Playback>, startIn = 0): void {
         const now = clock();
-        const next = { ...this.playback, ...change, v: this.playback.v + 1, by: this.id };
+        const next = { ...this.playback, ...change, v: ++this.topV, by: this.id };
         if (change.pos === undefined) next.pos = positionOf(this.playback, now);
         next.at = now + startIn;
         if (next.turn !== this.playback.turn) this.turnAt = now;
@@ -213,6 +223,23 @@ export class Room {
         this.onChange();
     }
 
+    public setPerson({ name, photo }: Person): void {
+        if (name === this.name && photo === this.photo) return;
+        this.name = name;
+        this.photo = photo;
+        for (const member of this.members.values()) Object.assign(member, { photoTries: 0, hasPhoto: false });
+        this.send();
+        this.onChange();
+    }
+
+    // a copy of a photo is big, so it's only sent to who doesn't have it yet
+    private photoToSend(): string | undefined {
+        if (!isCopy(this.photo)) return this.photo;
+        const without = [...this.members.values()].filter(m => !m.hasPhoto && m.photoTries < PHOTO_TRIES);
+        for (const member of without) member.photoTries++;
+        return without.length ? this.photo : undefined;
+    }
+
     public setMic(on: boolean): void {
         this.mic = on;
         this.send();
@@ -225,6 +252,7 @@ export class Room {
 
     public leave(): void {
         this.send({ bye: true });
+        this.left = true;
         clearInterval(this.beat);
         for (const timer of this.timers) clearTimeout(timer);
         this.onChange = () => {};
@@ -269,7 +297,7 @@ export class Room {
         if (host === this.id || this.members.has(host)) return;
         const here = [this.id, ...this.members.keys()];
         const cohosts = here.filter(id => this.rules.cohosts.includes(id));
-        if (lowest(cohosts.length ? cohosts : here) === this.id) this.setRules({ host: this.id });
+        if (lowest(cohosts.length ? cohosts : here) === this.id) this.setRules({ host: this.id, owner: this.rules.owner || this.id });
     }
 
     private remove(id: string): void {
@@ -280,15 +308,16 @@ export class Room {
 
     // Every message has everything in it, so a lost one doesn't matter
     private send(extra: { hi?: true; bye?: true; rtc?: Signal } = {}): void {
+        if (this.left) return;
         const now = clock();
         const { at: _at, ...playback } = this.playback;
-        const echo: Record<string, [number, number]> = {};
-        for (const m of this.members.values()) echo[m.id.slice(0, 16)] = [m.sent, now - m.seenAt];
+        const echo: Record<string, [number, number, number]> = {};
+        for (const m of this.members.values()) echo[m.id.slice(0, 16)] = [m.sent, now - m.seenAt, m.photo ? 1 : 0];
         // we heard about a change a moment ago and didn't look at our player yet
         const { hold, v, by } = this.playback;
         const status = hold && this.status === "ready" && this.statusFor !== `${v} ${by}` ? "loading" : this.status;
         const message = JSON.stringify({
-            ...extra, seq: ++this.seq, t: now, name: this.name, status, turn: this.statusTurn, duration: this.duration, mic: this.mic, echo,
+            ...extra, seq: ++this.seq, t: now, name: this.name, photo: this.photoToSend(), status, turn: this.statusTurn, duration: this.duration, mic: this.mic, echo,
             playback: { ...playback, pos: positionOf(this.playback, now), startIn: Math.max(0, this.playback.at - now) }, rules: this.rules,
         });
         const iv = randomBytes(12);
@@ -310,7 +339,7 @@ export class Room {
     }
 
     private receive(from: string, content: string): void {
-        const message = this.open(content);
+        const message = this.left ? null : this.open(content);
         if (!message) return;
         const rtc = message.rtc;
         // even when a later message came first
@@ -326,7 +355,7 @@ export class Room {
         let member = this.members.get(from);
         if (!member) {
             if (this.members.size >= MAX_MEMBERS) return;
-            member = { id: from, name: "", status: "away", mic: false, turn: 0, v: 0, duration: 0, seenAt: 0, offset: 0, sent: 0, samples: [] };
+            member = { id: from, name: "", photo: "", photoTries: 0, hasPhoto: false, status: "away", mic: false, turn: 0, v: 0, duration: 0, seenAt: 0, offset: 0, sent: 0, samples: [] };
             this.members.set(from, member);
             if (!message.hi) this.later(() => this.send(), randomInt(100, 500));
         }
@@ -334,6 +363,7 @@ export class Room {
         member.seenAt = now;
         member.sent = number(message.t, 0, Number.MAX_SAFE_INTEGER);
         member.name = text(message.name, 24).trim() || "Someone";
+        if (message.photo !== undefined) member.photo = readPhoto(message.photo);
         member.status = STATUSES.find(s => s === message.status) ?? "away";
         member.mic = message.mic === true;
         member.turn = number(message.turn, 0, Number.MAX_SAFE_INTEGER);
@@ -351,6 +381,7 @@ export class Room {
     private measure(member: Member, echo: unknown, now: number): void {
         const mine = isObject(echo) ? echo[this.id.slice(0, 16)] : null;
         if (Array.isArray(mine)) {
+            member.hasPhoto = mine[2] === 1 && member.photoTries > 0;
             const trip = now - number(mine[0], 0, Number.MAX_SAFE_INTEGER) - number(mine[1], 0, Number.MAX_SAFE_INTEGER);
             if (trip >= 0 && trip < 10_000) {
                 member.samples.push({ trip, offset: member.sent + trip / 2 - now });
@@ -366,9 +397,14 @@ export class Room {
         const v = number(value.v, 0, Number.MAX_SAFE_INTEGER);
         const host = text(value.host, 64);
         if (v < this.rules.v || (v === this.rules.v && host <= this.rules.host)) return;
-        this.rules = { v, host, cohosts: ids(value.cohosts), muted: ids(value.muted), hostOnly: value.hostOnly === true, wait: value.wait !== false };
-        // the page was reloaded, the room is still ours
-        if (this.wasHost && host !== this.id) queueMicrotask(() => this.setRules({ host: this.id }));
+        const owner = text(value.owner, 64);
+        const isNew = !this.rules.v; // we just came in
+        this.rules = { v, owner, host, cohosts: ids(value.cohosts), muted: ids(value.muted), hostOnly: value.hostOnly === true, wait: value.wait !== false };
+        // we reloaded the page, lost the connection or left for a while: the room is still ours
+        if (this.wasHost || owner === this.id) {
+            this.isBack ||= isNew || host !== this.id;
+            if (host !== this.id) queueMicrotask(() => this.setRules({ host: this.id, owner: this.id }));
+        }
         this.wasHost = false;
     }
 
@@ -377,11 +413,13 @@ export class Room {
         const mine = this.playback;
         const v = number(value.v, 0, Number.MAX_SAFE_INTEGER);
         const by = text(value.by, 64);
-        const newer = v > mine.v || (v === mine.v && by > mine.by);
-        // the same again from whoever did it, by now we know their clock better
-        const better = v === mine.v && by === mine.by && by === member.id;
-        if (!v || !(newer || better)) return;
         const turn = number(value.turn, 0, Number.MAX_SAFE_INTEGER);
+        this.topV = Math.max(this.topV, v);
+        // another title comes first, or a pause at the same moment could undo it
+        const newer = turn > mine.turn || (turn === mine.turn && (v > mine.v || (v === mine.v && by > mine.by)));
+        // the same again from whoever did it, by now we know their clock better
+        const better = turn === mine.turn && v === mine.v && by === mine.by && by === member.id;
+        if (!v || !(newer || better)) return;
         const title = readTitle(value.title);
         if (turn !== mine.turn || keyOf(title) !== keyOf(mine.title)) this.turnAt = clock();
         this.playback = {

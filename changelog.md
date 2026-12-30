@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- New: redesigned Watch Together panel, with the picture of what you watch on top.
+- New: your Stremio profile name and photo are shown in the room. You can type another name before you join.
+- New: M turns your microphone on and off while you're in a room, and Shift + M mutes the video.
+- New: the host can transfer the room to anyone in it, in the room options.
+- Changed: only the host chooses what everyone watches.
+- Better: when the host opens another stream of the same movie or episode, everyone changes to it and goes on from the same spot.
+- Better: when the host closes the video to look for something else, the others wait instead of watching on alone.
+- Fixed: friends could stay on the old video when the host opened another one.
+- Fixed: a host who left the room or lost the connection came back as a guest. They get their room back now.
+- New: the Downloads page works like a file manager. Episodes of a series are grouped, you can sort by name, size or date, and select with Ctrl, Shift and Ctrl + A. Right-click a video to rename it, move it to another folder or drive, or open it in another player.
+- New: the Downloads page shows how much space your downloads take up, and a waiting download can go first.
+- Changed: the Downloads page follows Stremio's look and your theme.
+- Changed: the stream list always opens at the top, with all add-ons and all qualities. Sorting and the other filters are still remembered.
+- Fixed: the first time you played a downloaded torrent after starting the app, it was downloaded again in the background.
+- Fixed: the stream list opened scrolled down when it had a last used stream.
+
 ## 1.1.0
 
 Watch with friends, save videos for offline, and a stream list that's easier to read.

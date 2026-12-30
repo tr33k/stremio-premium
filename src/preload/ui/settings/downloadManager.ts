@@ -1,140 +1,180 @@
-// The Downloads page: the folder, what's downloading and what's on the disk
+// The Downloads page: a small file manager for what's downloading and what's on the disk,
+// with Stremio's sizes and colors.
 import type { DownloadProgress } from "../../../controllers/downloadController";
 import type { DownloadMeta, LibraryItem } from "../../../utils/DownloadLibrary";
 import { ENHANCED_ROUTE, STORAGE_KEYS } from "../../../constants";
 import { downloadsAPI } from "../../api/downloads";
-import { ICONS, createButton, deleteSaved, describe, pauseOrContinue, stop } from "../streams/downloadButton";
+import { ICONS, createButton, deleteSaved, describe, pauseOrContinue, refreshPaths, stop, toast } from "../streams/downloadButton";
 import { evalWithin } from "../stremioCore";
-import { createDownloadFolderRow, refreshDownloadFolder } from "./downloadFolder";
+import { createDownloadFolderRow, getDownloadFolder, refreshDownloadFolder } from "./downloadFolder";
 
 const SPEED_MS = 1500; // measured over at least this long
 
-type Sort = (a: LibraryItem, b: LibraryItem) => number;
-const byName: Sort = (a, b) => a.name.localeCompare(b.name) || (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0);
-const SORTS: Array<{ id: string; label: string; compare: Sort }> = [
-    { id: "newest", label: "Newest first", compare: (a, b) => b.completedAt.localeCompare(a.completedAt) },
-    { id: "oldest", label: "Oldest first", compare: (a, b) => a.completedAt.localeCompare(b.completedAt) },
-    { id: "name", label: "Name", compare: byName },
-    { id: "large", label: "Largest first", compare: (a, b) => b.size - a.size },
-    { id: "small", label: "Smallest first", compare: (a, b) => a.size - b.size },
+// a line of the list: one video, or all episodes of a series
+interface Entry {
+    name: string;
+    videos: LibraryItem[];
+    size: number;
+    date: string;
+    folder: string | null; // the id of the series
+}
+
+type Sort = (a: Entry, b: Entry) => number;
+const COLUMNS: Array<{ label: string; className: string; down: string; up: string }> = [
+    { label: "Name", className: "name", down: "name", up: "name-down" },
+    { label: "Size", className: "size", down: "large", up: "small" },
+    { label: "Added", className: "date", down: "newest", up: "oldest" },
 ];
+const SORTS: Record<string, Sort> = {
+    newest: (a, b) => b.date.localeCompare(a.date),
+    oldest: (a, b) => a.date.localeCompare(b.date),
+    name: (a, b) => a.name.localeCompare(b.name),
+    "name-down": (a, b) => b.name.localeCompare(a.name),
+    large: (a, b) => b.size - a.size,
+    small: (a, b) => a.size - b.size,
+};
+const FILTERS = ["All", "Movies", "Series"] as const;
 
 const MAGNIFIER = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-opacity='.6' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='m15 15 5 5'/%3E%3C/svg%3E\")";
 const PAGE = '.enhanced-category[data-category="downloads"]';
-
-const SORT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m0 0-3.5-3.5M8 19l3.5-3.5M16 19V5m0 0-3.5 3.5M16 5l3.5 3.5"/></svg>';
+const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3"/></svg>';
+const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
 
 export const DOWNLOAD_MANAGER_STYLES = `
-html[data-enhanced-downloads-page] ${PAGE} { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1.5rem; }
-${PAGE} > * { grid-column: 1 / -1; }
-${PAGE} > .enhanced-category-heading { grid-area: 1 / 1; margin: 0; }
-${PAGE} .enhanced-category-title { margin: 0; font-size: 2.25rem !important; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
-${PAGE} > .enhanced-option { justify-content: flex-start; gap: 0.25rem 0.9rem; min-height: 0; margin: 0.4rem 0 0; padding: 0; background: none; box-shadow: none; }
-${PAGE} > .enhanced-option .enhanced-option-heading { flex: 0 1 auto; }
-${PAGE} > .enhanced-option .enhanced-option-label { display: none; }
-${PAGE} > .enhanced-option .enhanced-option-description { margin: 0; font-size: 0.9rem; line-height: 1.4rem; opacity: 0.6; }
-${PAGE} > .enhanced-option .enhanced-option-content { gap: 0.9rem !important; }
-${PAGE} > .enhanced-option .button { min-width: 0; height: auto; padding: 0; font-size: 0.9rem; font-weight: 600; line-height: 1.4rem; background: none; opacity: 0.9; }
-${PAGE} > .enhanced-option .button:hover { background: none; text-decoration: underline; text-underline-offset: 0.2em; opacity: 1; }
-.enhanced-downloads-search {
-    grid-area: 1 / 2 !important; box-sizing: border-box; width: 17rem; height: 2.5rem; padding: 0 0.9rem 0 2.4rem; border: none; border-radius: 0.75rem; outline: none;
-    font: inherit; font-size: 0.95rem; color: var(--foreground-color-primary, #fff); background: ${MAGNIFIER} 0.75rem center / 1.15rem no-repeat rgba(255, 255, 255, 0.1); user-select: text; transition: background-color 0.2s;
+html[data-enhanced-downloads-page] ${PAGE} { display: block; margin: 0; padding: 0 1.5rem 3rem; overflow: visible; }
+${PAGE} > .enhanced-category-heading { display: none; }
+${PAGE} { --text: var(--foreground-color-primary, #fff); --surface: var(--surface-background-color, rgba(255, 255, 255, 0.1)); --accent: var(--accent-background-color, #7b5bf5); --bad: var(--danger-color, #ff6961); }
+.enhanced-downloads-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; padding: 1.5rem 0; }
+.enhanced-downloads-tools .chips { flex: 1 1 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; min-height: 2.75rem; }
+:is(.enhanced-downloads-tools, .enhanced-downloads-selected) button, .enhanced-downloads-head > button {
+    flex: none; height: 2.75rem; padding: 0 1.75rem; border: none; border-radius: 2.75rem; font: inherit; font-size: 1rem; font-weight: 500; white-space: nowrap;
+    color: var(--text); background-color: transparent; opacity: 0.6; cursor: pointer; transition: background-color 0.1s ease-out;
 }
-.enhanced-downloads-search::placeholder { color: inherit; opacity: 0.55; }
-.enhanced-downloads-search:focus { background-color: rgba(255, 255, 255, 0.16); }
-.enhanced-downloads-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; min-height: 2.25rem; margin: 2.25rem 0 0.75rem; }
-.enhanced-downloads-head .title { flex: 1; font-size: 1.375rem; font-weight: 700; line-height: 1.75rem; letter-spacing: -0.01em; white-space: nowrap; color: var(--foreground-color-primary, #fff); }
-.enhanced-downloads-head .title span { margin-left: 0.6rem; font-size: 0.95rem; font-weight: 500; letter-spacing: 0; opacity: 0.55; }
-.enhanced-downloads-head .group { display: flex; border-radius: 1.125rem; background-color: rgba(255, 255, 255, 0.1); }
-.enhanced-downloads-head button { position: relative; display: flex; align-items: center; gap: 0.5rem; height: 2.25rem; padding: 0 1.05rem; border: none; border-radius: 1.125rem; font: inherit; font-size: 0.875rem; font-weight: 600; white-space: nowrap; color: var(--foreground-color-primary, #fff); background-color: rgba(255, 255, 255, 0.1); cursor: pointer; transition: background-color 0.2s, opacity 0.2s; }
-.enhanced-downloads-head .group button { background-color: transparent; }
-.enhanced-downloads-head .group > button ~ button::before { content: ""; position: absolute; left: 0; width: 1px; height: 1.125rem; background: rgba(255, 255, 255, 0.18); }
-.enhanced-downloads-head .group > button:first-of-type { border-radius: 1.125rem 0 0 1.125rem; }
-.enhanced-downloads-head .group > button:last-of-type { border-radius: 0 1.125rem 1.125rem 0; }
-.enhanced-downloads-head button:is(:hover, [aria-expanded="true"]):not(:disabled) { background-color: rgba(255, 255, 255, 0.14); }
-.enhanced-downloads-head button:active:not(:disabled) { opacity: 0.7; }
-.enhanced-downloads-head svg { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.enhanced-downloads-head .sort svg { opacity: 0.7; }
-.enhanced-downloads-head .delete:not(:disabled), .enhanced-downloads-head .delete:hover:not(:disabled) { color: #fff; background-color: #ff453a; }
-.enhanced-downloads-head .delete:hover:not(:disabled) { opacity: 0.88; }
-.enhanced-downloads-head button:disabled { opacity: 0.4; cursor: default; }
-.enhanced-downloads-menu { position: fixed; inset: auto; margin: 0; padding: 0.35rem; min-width: 13rem; border: none; border-radius: 0.875rem; background: #2c2c2e; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 1rem 2.5rem rgba(0, 0, 0, 0.5); transform-origin: top right; }
-.enhanced-downloads-menu:popover-open { animation: enhanced-downloads-menu 0.16s ease-out; }
-@keyframes enhanced-downloads-menu { from { opacity: 0; transform: scale(0.95); } }
-.enhanced-downloads-head .enhanced-downloads-menu button { width: 100%; padding: 0 0.65rem; border-radius: 0.55rem; font-weight: 500; background-color: transparent; }
-.enhanced-downloads-head .enhanced-downloads-menu button:is(:hover, :focus-visible) { outline: none; background-color: rgba(255, 255, 255, 0.12); }
-.enhanced-downloads-menu button svg { visibility: hidden; stroke-width: 2.5; }
-.enhanced-downloads-menu button[aria-checked="true"] svg { visibility: visible; }
-.enhanced-downloads-list { overflow: hidden; border-radius: 1.125rem; background: rgba(255, 255, 255, 0.06); }
-.enhanced-downloads-item { position: relative; display: flex; align-items: center; gap: 1.125rem; padding: 0.875rem 1.125rem; color: var(--foreground-color-primary, #fff); transition: background-color 0.2s; }
-.enhanced-downloads-item:hover { background-color: rgba(255, 255, 255, 0.04); }
-.enhanced-downloads-item + .enhanced-downloads-item::before { content: ""; position: absolute; inset: 0 0 auto 5.75rem; height: 1px; background: rgba(255, 255, 255, 0.09); }
-.enhanced-downloads-item > img, .enhanced-downloads-item > .no-poster { flex: none; width: 3.5rem; height: 5.25rem; border-radius: 0.5rem; object-fit: cover; background: rgba(255, 255, 255, 0.08); box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.3); }
-.enhanced-downloads-item .text { flex: 1; min-width: 0; }
-.enhanced-downloads-item .text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; line-height: 1.35rem; }
-.enhanced-downloads-item .name { font-size: 1.0625rem; font-weight: 600; line-height: 1.6rem; color: inherit; text-decoration: none; }
+:is(.enhanced-downloads-tools, .enhanced-downloads-selected) button:hover, .enhanced-downloads-head > button:hover { background-color: var(--surface); opacity: 1; }
+.enhanced-downloads-tools button[aria-pressed="true"] { color: var(--accent-foreground-color, #fff); background-color: var(--accent); opacity: 1; }
+.enhanced-downloads-selected { position: sticky; bottom: 1.5rem; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; width: fit-content; max-width: 100%; box-sizing: border-box; margin: 1.5rem auto 0; padding: 0.5rem; border-radius: 2rem; background: var(--modal-background-color, #0f0d20); box-shadow: var(--outer-glow, 0 0 1rem rgba(0, 0, 0, 0.5)); }
+.enhanced-downloads-selected .count { padding: 0 1rem 0 1.25rem; font-size: 1rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); }
+.enhanced-downloads-selected .act { background-color: var(--surface); opacity: 1; }
+.enhanced-downloads-selected .act:hover { background-color: color-mix(in srgb, var(--text) 20%, transparent); }
+.enhanced-downloads-selected .delete { color: var(--bad); }
+.enhanced-downloads-search {
+    flex: 0 1 18rem; min-width: 10rem; box-sizing: border-box; height: 2.75rem; padding: 0 1.25rem 0 2.9rem; border: none; border-radius: 2.75rem; outline: none; font: inherit; font-size: 1rem; font-weight: 500;
+    color: var(--text); background: ${MAGNIFIER} 1.1rem center / 1.3rem no-repeat var(--surface); user-select: text;
+}
+.enhanced-downloads-search::placeholder { color: inherit; opacity: 0.6; }
+${PAGE} > .enhanced-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.85rem 1.5rem; margin: 0; padding: 1.25rem 1.5rem; border-radius: var(--border-radius, 0.75rem); background: var(--surface); }
+.enhanced-downloads-tools[hidden] + .enhanced-option { margin-top: 1.5rem !important; }
+${PAGE} > .enhanced-option .enhanced-option-label { font-size: 1rem; font-weight: 500; color: var(--text); }
+${PAGE} > .enhanced-option .enhanced-option-description { margin: 0.2rem 0 0; font-size: 0.9rem; line-height: 1.3rem; overflow-wrap: anywhere; color: var(--text); opacity: 0.6; }
+${PAGE} > .enhanced-option .button { min-width: 0; height: 2.75rem; padding: 0 1.5rem; border-radius: 2.75rem; font-size: 1rem; font-weight: 500; background-color: var(--surface); }
+${PAGE} > .enhanced-option .button:hover { background-color: color-mix(in srgb, var(--text) 20%, transparent); }
+.enhanced-downloads-space { grid-column: 1 / -1; }
+.enhanced-downloads-space .meter { display: flex; height: 0.45rem; border-radius: 0.45rem; overflow: hidden; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.enhanced-downloads-space .meter > div:first-child { background: var(--accent); }
+.enhanced-downloads-space .meter > div:last-child { background: var(--text); opacity: 0.35; }
+.enhanced-downloads-space .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-top: 0.65rem; font-size: 0.8125rem; font-weight: 500; line-height: 1.125rem; font-variant-numeric: tabular-nums; color: var(--text); }
+.enhanced-downloads-space .legend span { opacity: 0.6; }
+.enhanced-downloads-space .legend span::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.5rem; border-radius: 50%; background: var(--dot); }
+.enhanced-downloads-head { display: flex; align-items: center; gap: 1rem; min-height: 2.75rem; margin: 1.5rem 0 0.5rem; padding: 0 1rem; }
+.enhanced-downloads-head .title { flex: 1; min-width: 0; font-size: 1.5rem; font-weight: 500; line-height: 2rem; color: var(--text); }
+.enhanced-downloads-head .title span { margin-left: 0.75rem; font-size: 0.9rem; opacity: 0.6; }
+.enhanced-downloads-columns, .enhanced-downloads-item { display: grid; grid-template-columns: 1.5rem 2.75rem minmax(0, 1fr) 5.5rem 6.5rem 11rem; align-items: center; gap: 1rem; padding: 0 1rem; }
+.running .enhanced-downloads-item { grid-template-columns: 2.75rem minmax(0, 1fr) auto; }
+.enhanced-downloads-columns { height: 3.25rem; border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent); margin-bottom: 0.75rem; }
+.enhanced-downloads-columns .name { grid-column: 2 / 4; }
+.enhanced-downloads-columns button:not(.pick) { display: flex; align-items: center; gap: 0.15rem; justify-self: start; height: 2rem; padding: 0; border: none; font: inherit; font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); background: none; opacity: 0.6; cursor: pointer; }
+.enhanced-downloads-columns button:not(.pick):is(:hover, [data-sort]) { opacity: 1; }
+.enhanced-downloads-columns svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.enhanced-downloads-columns [data-sort] svg { visibility: visible; }
+.enhanced-downloads-columns [data-sort="up"] svg { transform: scaleY(-1); }
+.enhanced-downloads-item { position: relative; min-height: 5rem; border-radius: var(--border-radius, 0.75rem); outline: none; color: var(--text); cursor: default; user-select: none; }
+.enhanced-downloads-item.child { min-height: 3.5rem; }
+.enhanced-downloads-item:hover { background-color: var(--surface); }
+.enhanced-downloads-item.chosen { background-color: color-mix(in srgb, var(--text) 16%, transparent); }
+.enhanced-downloads-item:focus-visible { box-shadow: inset 0 0 0 0.15rem var(--text); }
+.enhanced-downloads-item.busy { opacity: 0.5; pointer-events: none; }
+.enhanced-downloads-item .poster { display: grid; place-items: center; width: 2.75rem; height: 4rem; border-radius: 0.4rem; overflow: hidden; background-color: var(--surface); }
+.enhanced-downloads-item .poster img { width: 100%; height: 100%; object-fit: cover; }
+.enhanced-downloads-item .text { min-width: 0; padding: 0.5rem 0; }
+.enhanced-downloads-item .text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enhanced-downloads-item .name { display: block; width: fit-content; max-width: 100%; font-size: 1rem; font-weight: 600; line-height: 1.4rem; color: inherit; text-decoration: none; }
 .enhanced-downloads-item a.name:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-.enhanced-downloads-item .episode { opacity: 0.85; }
-.enhanced-downloads-item :is(.file, .facts) { opacity: 0.55; font-variant-numeric: tabular-nums; }
-.enhanced-downloads-item .file:empty { display: none; }
-.enhanced-downloads-item[data-state="failed"] .facts { color: #ff6961; opacity: 1; white-space: normal; }
-.enhanced-downloads-item .bar { height: 0.3125rem; margin-top: 0.5rem; border-radius: 0.3125rem; background: rgba(255, 255, 255, 0.14); }
-.enhanced-downloads-item .bar::before { content: ""; display: block; height: 100%; border-radius: inherit; background: #30d158; transform: translateX(calc(var(--done, 0%) - 100%)); transition: transform 0.6s linear; }
+.enhanced-downloads-item.child .name { font-weight: 500; }
+.enhanced-downloads-item .caption, .enhanced-downloads-item > :is(.size, .date) { font-size: 0.875rem; font-weight: 500; line-height: 1.25rem; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: 0.6; }
+.enhanced-downloads-item .small { display: none; }
+.enhanced-downloads-item .caption:empty { display: none; }
+.enhanced-downloads-item[data-state="failed"] .facts { white-space: normal; color: var(--bad); opacity: 1; }
+.enhanced-downloads-item .bar { height: 0.35rem; margin-top: 0.4rem; border-radius: 0.35rem; background: color-mix(in srgb, var(--text) 15%, transparent); }
+.enhanced-downloads-item .bar::before { content: ""; display: block; height: 100%; border-radius: inherit; background: var(--accent); transform: translateX(calc(var(--done, 0%) - 100%)); transition: transform 0.6s linear; }
+.enhanced-downloads-item[data-state="paused"] .bar::before { background: var(--text); opacity: 0.5; }
+.enhanced-downloads-item[data-state="failed"] .bar::before { background: var(--bad); }
 .enhanced-downloads-item[data-state="queued"] .bar { display: none; }
-.enhanced-downloads-item[data-state="paused"] .bar::before { background: #ffd60a; }
-.enhanced-downloads-item[data-state="failed"] .bar::before { background: #ff6961; }
-.enhanced-downloads-item button { flex: none; display: grid; place-items: center; width: 2.375rem; height: 2.375rem; padding: 0; border: none; border-radius: 50%; color: inherit; background-color: rgba(255, 255, 255, 0.1); cursor: pointer; transition: background-color 0.2s, color 0.2s, transform 0.15s; }
-.enhanced-downloads-item button + button { margin-left: -0.5rem; }
-.enhanced-downloads-item button:hover { background-color: rgba(255, 255, 255, 0.2); }
-.enhanced-downloads-item button:active { transform: scale(0.92); }
-.enhanced-downloads-item .play, .enhanced-downloads-item .play:hover { color: #000; background-color: #fff; }
-.enhanced-downloads-item .play:hover { transform: scale(1.06); }
-.enhanced-downloads-item .play svg { fill: currentColor; }
-.enhanced-downloads-item .quiet { background-color: transparent; opacity: 0.55; }
-.enhanced-downloads-item:hover .quiet, .enhanced-downloads-item .quiet:focus-visible { opacity: 1; }
-.enhanced-downloads-item .remove:hover { color: #ff6961; }
-.enhanced-downloads-item svg { width: 1.1875rem; height: 1.1875rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-:is(.enhanced-downloads-item, .enhanced-downloads-head) :is(button, a):focus-visible, .enhanced-downloads-search:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.enhanced-downloads-head .group > button:focus-visible { outline-offset: -2px; z-index: 1; }
-.enhanced-downloads-item .pick { display: none; width: 1.5rem; height: 1.5rem; background: none; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.4); }
-.enhanced-downloads-item .pick svg { display: none; width: 0.9rem; height: 0.9rem; stroke-width: 3.5; }
-.enhanced-downloads-item .pick[aria-checked="true"] { color: #fff; background: #0a84ff; box-shadow: none; }
-.enhanced-downloads-item .pick[aria-checked="true"] svg { display: block; }
-.selecting .enhanced-downloads-item { cursor: pointer; }
-.selecting .enhanced-downloads-item:has(.pick[aria-checked="true"]) { background-color: rgba(255, 255, 255, 0.09); }
-.selecting .enhanced-downloads-item + .enhanced-downloads-item::before { left: 8.375rem; }
-.selecting .enhanced-downloads-item .pick { display: grid; }
-.selecting .enhanced-downloads-item button:not(.pick) { display: none; }
-.selecting .enhanced-downloads-item a { pointer-events: none; }
-:is(.enhanced-downloads-search, .enhanced-downloads-item, .enhanced-downloads-list)[hidden] { display: none; }
-.enhanced-downloads-empty { margin: 5rem 1rem; text-align: center; font-size: 1rem; line-height: 1.5rem; color: var(--foreground-color-primary, #fff); }
-.enhanced-downloads-empty svg { width: 3.5rem; height: 3.5rem; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: 0.4; }
-.enhanced-downloads-empty b { display: block; margin: 0.75rem 0 0.25rem; font-size: 1.375rem; font-weight: 700; line-height: 1.75rem; letter-spacing: -0.01em; }
+.enhanced-downloads-item .buttons { display: flex; justify-content: flex-end; gap: 0.25rem; }
+.enhanced-downloads-item .buttons button { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: none; border-radius: var(--border-radius, 0.75rem); color: inherit; background: none; opacity: 0.5; cursor: pointer; }
+.enhanced-downloads-item:hover .buttons button { opacity: 0.8; }
+.enhanced-downloads-item .buttons button:hover { background-color: var(--surface); opacity: 1; }
+.enhanced-downloads-item .buttons .remove:hover { color: var(--bad); }
+.enhanced-downloads-item .buttons .play svg { fill: currentColor; }
+.enhanced-downloads-item .buttons .toggle { transition: transform 0.15s; }
+.enhanced-downloads-item[aria-expanded="true"] .buttons .toggle { transform: scaleY(-1); }
+.enhanced-downloads-item svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:is(.enhanced-downloads-item, .enhanced-downloads-columns) .pick { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; padding: 0; border: none; border-radius: 0.35rem; color: var(--accent-foreground-color, #fff); background: none; box-shadow: inset 0 0 0 0.13rem var(--text); opacity: 0.35; cursor: pointer; }
+:is(.enhanced-downloads-item:hover, .enhanced-downloads-columns:hover) .pick { opacity: 0.7; }
+.pick svg { width: 1.1rem !important; height: 1.1rem !important; stroke-width: 3 !important; visibility: hidden !important; }
+:is(.enhanced-downloads-item, .enhanced-downloads-columns):is(.chosen, .some) .pick { background-color: var(--accent); box-shadow: none; opacity: 1; }
+:is(.enhanced-downloads-item, .enhanced-downloads-columns).chosen .pick svg { visibility: visible !important; }
+:is(.enhanced-downloads-item, .enhanced-downloads-columns).some .pick::after { content: ""; grid-area: 1 / 1; width: 0.7rem; height: 0.15rem; border-radius: 1rem; background: currentColor; }
+.pick svg { grid-area: 1 / 1; }
+.enhanced-downloads-item input { box-sizing: border-box; width: 100%; height: 2rem; padding: 0 0.6rem; border: none; border-radius: 0.4rem; outline: 2px solid var(--accent); font: inherit; font-weight: 500; color: var(--text); background: var(--surface); user-select: text; }
+.enhanced-downloads-menu { position: fixed; inset: auto; margin: 0; padding: 0; min-width: 14rem; border: none; border-radius: var(--border-radius, 0.75rem); overflow: hidden; background: var(--modal-background-color, #0f0d20); box-shadow: var(--outer-glow, 0 0 1rem rgba(0, 0, 0, 0.5)); }
+.enhanced-downloads-menu button { display: block; width: 100%; padding: 0.8rem 1.5rem; border: none; font: inherit; font-size: 1rem; font-weight: 500; text-align: left; color: var(--foreground-color-primary, #fff); background: none; cursor: pointer; }
+.enhanced-downloads-menu button:is(:hover, :focus-visible) { outline: none; background-color: var(--surface-background-color, rgba(255, 255, 255, 0.1)); }
+:is(.enhanced-downloads-columns, .enhanced-downloads-head, .enhanced-downloads-tools, .enhanced-downloads-selected) button:focus-visible, .enhanced-downloads-search:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; opacity: 1; }
+:is(.enhanced-downloads-tools, .enhanced-downloads-selected, .enhanced-downloads-item, .enhanced-downloads-empty)[hidden] { display: none; }
+.enhanced-downloads-empty { padding: 4rem 1.5rem; text-align: center; color: var(--text); }
+.enhanced-downloads-empty svg { width: 6rem; height: 6rem; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; opacity: 0.4; }
+.enhanced-downloads-empty b { display: block; margin: 1.5rem 0 0.75rem; font-size: 2rem; font-weight: 400; line-height: 2.5rem; }
 .enhanced-downloads-empty span { opacity: 0.6; }
-.enhanced-downloads-empty[hidden] { display: none; }
+@media (max-width: 900px) {
+    .enhanced-downloads-columns, .enhanced-downloads-item { grid-template-columns: 1.5rem 2.75rem minmax(0, 1fr) auto; }
+    .enhanced-downloads-item > :is(.size, .date), .enhanced-downloads-item .buttons :is(.quiet) { display: none; }
+    .enhanced-downloads-item .small { display: block; }
+    .enhanced-downloads-columns { grid-template-columns: 1.5rem 1fr auto auto; }
+    .enhanced-downloads-columns .name { grid-column: auto; }
+}
 @media (max-width: 640px) {
-    .enhanced-downloads-search { grid-area: auto / 1 / auto / -1 !important; width: 100%; margin-top: 1rem; }
-    .enhanced-downloads-head { margin-top: 1.5rem; }
-    .enhanced-downloads-item { flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; padding: 0.875rem; }
-    .enhanced-downloads-item .text { flex: 1 0 calc(100% - 4.25rem); width: 0; }
-    .selecting .enhanced-downloads-item { flex-wrap: nowrap; }
-    .selecting .enhanced-downloads-item .text { flex: 1; }
-    .enhanced-downloads-item button + button { margin-left: -0.25rem; }
+    html[data-enhanced-downloads-page] ${PAGE} { padding-inline: 0.5rem; }
+    .enhanced-downloads-tools .chips { flex-basis: 100%; }
+    .enhanced-downloads-search { flex: 1 1 10rem; }
+    .enhanced-downloads-selected { gap: 0.25rem; }
+    .enhanced-downloads-selected button { padding: 0 1rem; }
+    .enhanced-downloads-columns, .enhanced-downloads-item { gap: 0.75rem; padding-inline: 0.5rem; }
+    ${PAGE} > .enhanced-option { grid-template-columns: 1fr; padding: 1rem; }
 }
 `;
 
+let page: HTMLElement | null = null;
 let list: HTMLElement | null = null;
 let listening = false;
 let latest = 0;
 let unfinished: DownloadProgress[] = [];
 let saved: LibraryItem[] = [];
 let savedPart: HTMLElement | null = null;
+let tools: HTMLElement | null = null;
 let search: HTMLInputElement | null = null;
-let selecting = false;
+let menu: HTMLElement | null = null;
+let opener: HTMLElement | null = null; // what the menu belongs to
+let openedAt: { x: number; y: number } | null = null; // inside it, for a right click
+let selectedBar: HTMLElement | null = null;
+let filter: typeof FILTERS[number] = "All";
+let lastChosen: string | null = null; // where Shift starts
 const chosen = new Set<string>(); // paths
+const open = new Set<string>(); // series
+const busy = new Map<string, string>(); // paths that are being moved, and how far
 const speeds = new Map<string, { at: number; received: number; perSecond: number }>();
 
 const size = (bytes: number) => bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+const sizeOf = (videos: LibraryItem[]) => videos.reduce((sum, video) => sum + video.size, 0);
 function dateOf(iso: string): string {
     const date = new Date(iso);
     const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
@@ -142,9 +182,12 @@ function dateOf(iso: string): string {
 }
 
 const fileOf = (path: string) => path.split(/[\\/]/).pop()!;
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const episodeOf = (meta: DownloadMeta | null) => meta?.episode == null ? "" : [`S${meta.season ?? 1}E${meta.episode}`, meta.title].filter(Boolean).join(" · ");
 
 // every word has to be somewhere in the name, episode or file name
 function matches(meta: DownloadMeta | null, name: string, file: string | null): boolean {
+    if (filter !== "All" && (meta?.episode != null) !== (filter === "Series")) return false;
     const two = (n: number) => String(n).padStart(2, "0");
     const episode = meta?.episode != null ? `S${meta.season ?? 1}E${meta.episode} S${two(meta.season ?? 1)}E${two(meta.episode)}` : "";
     const text = [meta?.name ?? name, meta?.title, episode, file].join(" ").toLowerCase();
@@ -152,13 +195,30 @@ function matches(meta: DownloadMeta | null, name: string, file: string | null): 
 }
 
 const found = () => saved.filter(video => matches(video, video.name, fileOf(video.path)));
+const picked = () => found().filter(({ path }) => chosen.has(path));
+
+// two or more episodes of a series are one line that opens
+function entriesOf(videos: LibraryItem[]): Entry[] {
+    const series = new Map<string, LibraryItem[]>();
+    for (const video of videos) {
+        const key = video.episode == null ? video.path : video.metaId;
+        series.set(key, [...series.get(key) ?? [], video]);
+    }
+    return [...series].map(([key, all]) => ({
+        name: all[0].name,
+        videos: all.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0)),
+        size: sizeOf(all),
+        date: all.reduce((last, { completedAt }) => completedAt > last ? completedAt : last, ""),
+        folder: all.length > 1 ? key : null,
+    }));
+}
 
 const isWaiting = ({ state }: DownloadProgress) => state === "paused" || state === "failed";
 
 function timeLeft(seconds: number): string {
-    if (seconds < 60) return "less than a minute left";
+    if (seconds < 60) return "1 min left";
     const minutes = Math.round(seconds / 60);
-    return minutes < 60 ? `${minutes} min left` : `${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
+    return minutes < 60 ? `${minutes} min left` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 function speedOf({ id, state, received, total }: DownloadProgress): string {
@@ -179,27 +239,20 @@ function speedOf({ id, state, received, total }: DownloadProgress): string {
     }
     const { perSecond } = speeds.get(id)!;
     if (perSecond < 1000) return "";
-    return ` · ${(perSecond / 1e6).toFixed(1)} MB/s${total ? ` · ${timeLeft((total - received) / perSecond)}` : ""}`;
-}
-
-function addButton(item: HTMLElement, icon: string, title: string, press: () => void): HTMLButtonElement {
-    const button = createButton("", press);
-    delete button.dataset.gamepadSkip; // no row to reach it from here
-    setButton(button, icon, title);
-    item.append(button);
-    return button;
+    return `${(perSecond / 1e6).toFixed(1)} MB/s${total ? ` · ${timeLeft((total - received) / perSecond)}` : ""}`;
 }
 
 // A finished one plays from the saved file, see DownloadLibrary.localUrl. An unfinished one
 // plays its stream, so the parts that aren't here yet work too.
-function addPlay(item: HTMLElement, meta: DownloadMeta | null, savedVideo?: LibraryItem): void {
-    const known = meta?.player?.startsWith("#/player/") ? meta.player : null;
-    if (!known && !savedVideo) return; // a running one that a plugin started
-    addButton(item, ICONS.play, "Play", () => void (async () => {
-        const link = known ?? await linkToFile(savedVideo!);
-        if (link) location.hash = link;
-    })()).classList.add("play");
+async function play(meta: DownloadMeta | null, savedVideo?: LibraryItem): Promise<void> {
+    const link = playerLink(meta) ?? (savedVideo ? await linkToFile(savedVideo) : null);
+    if (link) location.hash = link;
 }
+
+// a running one that a plugin started has none
+const playerLink = (meta: DownloadMeta | null) => meta?.player?.startsWith("#/player/") ? meta.player : null;
+
+const detailLink = ({ type, metaId, videoId }: DownloadMeta) => `#/detail/${[type, metaId, videoId].map(encodeURIComponent).join("/")}`;
 
 // For downloads without Stremio's own link: a stream that is just the file.
 async function linkToFile({ playUrl, type, metaId, videoId, name }: LibraryItem): Promise<string | null> {
@@ -216,6 +269,15 @@ async function linkToFile({ playUrl, type, metaId, videoId, name }: LibraryItem)
     return typeof link === "string" ? link : null;
 }
 
+function addButton(parent: HTMLElement, className: string, icon: string, title: string, press: () => void): HTMLButtonElement {
+    const button = createButton(className, press);
+    button.tabIndex = -1; // with the keyboard or a controller it's in the menu, see createItem
+    setButton(button, icon, title);
+    button.addEventListener("dblclick", (e) => e.stopPropagation());
+    parent.append(button);
+    return button;
+}
+
 function setButton(button: HTMLElement, icon: string, title: string): void {
     if (button.title === title) return;
     button.innerHTML = icon;
@@ -223,53 +285,92 @@ function setButton(button: HTMLElement, icon: string, title: string): void {
     button.setAttribute("aria-label", title);
 }
 
-function createItem(meta: DownloadMeta | null, fallbackName: string): HTMLElement {
+function addText(parent: HTMLElement, className: string, value = ""): HTMLElement {
+    const element = document.createElement("div");
+    element.className = className;
+    element.append(document.createTextNode(value));
+    parent.append(element);
+    return element;
+}
+
+function setText(item: HTMLElement, className: string, value: string): void {
+    // only the text itself changes, the settings menu is rebuilt when elements do
+    const node = item.querySelector(`.${className}`)!.firstChild!;
+    if (node.nodeValue !== value) node.nodeValue = value;
+}
+
+type Action = [text: string, press: () => void];
+
+// The mouse works like in a file manager. Enter and controllers open the menu.
+function createItem(name: string, link: string | null, actions: () => Action[]): HTMLElement {
     const item = document.createElement("div");
     item.className = "enhanced-downloads-item";
-    const noPoster = document.createElement("div");
-    noPoster.className = "no-poster";
-    let poster: HTMLElement = noPoster;
-    if (meta?.poster) {
-        const image = new Image();
-        image.loading = "lazy";
-        image.alt = "";
-        image.addEventListener("error", () => image.replaceWith(noPoster));
-        image.src = meta.poster;
-        poster = image;
-    }
+    item.tabIndex = 0;
+    item.setAttribute("aria-label", name);
     const text = document.createElement("div");
     text.className = "text";
-    const name = document.createElement(meta ? "a" : "div");
-    name.className = "name";
-    name.textContent = name.title = meta?.name ?? fallbackName;
-    if (meta) (name as HTMLAnchorElement).href = `#/detail/${[meta.type, meta.metaId, meta.videoId].map(encodeURIComponent).join("/")}`;
-    text.append(name);
-    if (meta?.episode != null) {
-        const episode = document.createElement("div");
-        episode.className = "episode";
-        episode.textContent = [`S${meta.season ?? 1}E${meta.episode}`, meta.title].filter(Boolean).join(" · ");
-        text.append(episode);
+    if (link) {
+        const title = document.createElement("a");
+        title.className = "name";
+        title.tabIndex = -1;
+        title.href = link;
+        title.textContent = name;
+        title.addEventListener("click", (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) e.stopPropagation(); else e.preventDefault(); });
+        title.addEventListener("dblclick", (e) => e.stopPropagation());
+        text.append(title);
+    } else {
+        addText(text, "name", name);
     }
-    const facts = document.createElement("div");
-    facts.className = "facts";
-    facts.append(document.createTextNode(""));
-    text.append(facts);
-    item.append(poster, text);
+    item.append(text);
+    item.addEventListener("click", (e) => { if (!e.detail) toggleMenu(item, actions()); });
+    item.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.target !== item) return;
+        e.preventDefault();
+        toggleMenu(item, actions());
+    });
+    item.addEventListener("contextmenu", (e) => {
+        if ((e.target as Element).closest("input")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMenu(item, actions(), { x: e.clientX, y: e.clientY });
+    });
     return item;
 }
 
-function setFacts(item: HTMLElement, text: string): void {
-    // only the text itself changes, the settings menu is rebuilt when elements do
-    item.querySelector(".facts")!.firstChild!.nodeValue = text;
+function createPoster(meta: DownloadMeta | null): HTMLElement {
+    const poster = document.createElement("div");
+    poster.className = "poster";
+    const noPoster = () => { poster.innerHTML = ICONS.idle; };
+    if (!meta?.poster) {
+        noPoster();
+        return poster;
+    }
+    const image = new Image();
+    image.loading = "lazy";
+    image.alt = "";
+    image.addEventListener("error", noPoster);
+    image.src = meta.poster;
+    poster.append(image);
+    return poster;
+}
+
+function createButtons(item: HTMLElement, actions: () => Action[]): { buttons: HTMLElement; addMore: () => void } {
+    const buttons = document.createElement("div");
+    buttons.className = "buttons";
+    item.append(buttons);
+    return { buttons, addMore: () => {
+        const more = addButton(buttons, "more", DOTS, "More", () => toggleMenu(more, actions()));
+        more.setAttribute("aria-haspopup", "menu");
+        more.popoverTargetElement = menu; // or a click on it closes the menu and opens it again
+    } };
 }
 
 function showProgress(item: HTMLElement, progress: DownloadProgress): void {
-    const { state, received, total } = progress;
+    const { state, received, total, file } = progress;
     item.dataset.state = state;
     item.style.setProperty("--done", `${total ? Math.min(100, received / total * 100).toFixed(1) : 0}%`);
-    setFacts(item, describe(progress) + speedOf(progress));
-    const file = item.querySelector<HTMLElement>(".file")!;
-    if (progress.file && file.title !== progress.file) file.textContent = file.title = progress.file;
+    setText(item, "facts", [describe(progress), speedOf(progress)].filter(Boolean).join(" · "));
+    setText(item, "file", file ?? ""); // not known before a torrent is open
     const toggle = item.querySelector<HTMLElement>(".toggle")!;
     if (state === "failed") setButton(toggle, ICONS.failed, "Try again");
     else if (state === "paused") setButton(toggle, ICONS.paused, "Continue download");
@@ -278,154 +379,392 @@ function showProgress(item: HTMLElement, progress: DownloadProgress): void {
 
 function createUnfinished(progress: DownloadProgress): HTMLElement {
     const { id, name, meta } = progress;
-    const item = createItem(meta, name);
-    item.dataset.download = id;
-    const file = document.createElement("div");
-    file.className = "file"; // not known before a torrent is open
-    item.querySelector(".facts")!.before(file);
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    item.querySelector(".text")!.append(bar);
-    addPlay(item, meta);
-    addButton(item, ICONS.active, "Pause download", () => void pauseOrContinue(id, item.dataset.state as DownloadProgress["state"])).classList.add("toggle");
-    addButton(item, ICONS.stop, "Stop download", () => void stop(id));
+    const change = () => void pauseOrContinue(id, item.dataset.state as DownloadProgress["state"]);
+    const actions = (): Action[] => {
+        const { state } = item.dataset;
+        const all: Action[] = [];
+        if (playerLink(meta)) all.push(["Play", () => void play(meta)]);
+        if (meta) all.push(["Details", () => { location.hash = detailLink(meta); }]);
+        all.push([state === "paused" ? "Continue" : state === "failed" ? "Try again" : "Pause", change]);
+        if (state === "queued") all.push(["Download next", () => void downloadsAPI.downloadNext(id).then(refreshDownloadManager)]);
+        all.push(["Stop download", () => void stop(id)]);
+        return all;
+    };
+    const item = createItem(meta?.name ?? name, meta && detailLink(meta), actions);
+    item.dataset.download = item.dataset.key = id;
+    const text = item.querySelector<HTMLElement>(".text")!;
+    if (episodeOf(meta)) addText(text, "caption", episodeOf(meta));
+    addText(text, "caption file");
+    addText(text, "caption facts");
+    addText(text, "bar").replaceChildren();
+    item.prepend(createPoster(meta));
+    const { buttons, addMore } = createButtons(item, actions);
+    if (playerLink(meta)) addButton(buttons, "play", ICONS.play, "Play", () => void play(meta));
+    addButton(buttons, "toggle", ICONS.active, "Pause download", change);
+    addButton(buttons, "remove", ICONS.stop, "Stop download", () => void stop(id));
+    addMore();
     showProgress(item, progress);
     return item;
 }
 
-function createSaved(video: LibraryItem): HTMLElement {
-    const item = createItem(video, video.name);
-    const file = fileOf(video.path);
-    setFacts(item, `${size(video.size)} · ${dateOf(video.completedAt)} · ${file}`);
-    item.querySelector<HTMLElement>(".facts")!.title = video.path;
-    addPlay(item, video, video);
-    addButton(item, ICONS.folder, "Show the file", () => void downloadsAPI.showDownload(video.path).then(shown => {
-        if (!shown) void refreshDownloadManager(); // it's gone
-    })).classList.add("quiet");
-    addButton(item, ICONS.remove, "Delete download", () => void remove([video])).classList.add("quiet", "remove");
+const showFile = (video: LibraryItem) => void downloadsAPI.showDownload(video.path).then(shown => {
+    if (!shown) void refreshDownloadManager(); // it's gone
+});
 
-    const pick = createButton("pick", () => choose(video, pick));
-    delete pick.dataset.gamepadSkip;
+function openFile({ path }: LibraryItem): void {
+    void downloadsAPI.openDownload(path).then(opened => {
+        if (!opened) toast("Downloads", "Could not open the file. Is a video player installed?", "fail");
+    });
+}
+
+// the menu of a line. With more selected it's for all of them
+function actionsFor(item: HTMLElement, videos: LibraryItem[], folder: string | null): Action[] {
+    const all = picked();
+    const many = all.length > videos.length && videos.every(({ path }) => chosen.has(path));
+    if (many || folder) {
+        const targets = many ? all : videos;
+        return [
+            ...(many ? [] : [[open.has(folder!) ? "Close" : "Open", () => toggleFolder(folder!)], ["Details", () => { location.hash = detailLink(videos[0]); }]] as Action[]),
+            [`Move ${count(targets.length, "video")} to…`, () => void moveTo(targets)],
+            [`Delete ${count(targets.length, "video")}`, () => void remove(targets)],
+        ];
+    }
+    const [video] = videos;
+    return [
+        ["Play", () => void play(video, video)],
+        ["Open in another player", () => openFile(video)],
+        ["Details", () => { location.hash = detailLink(video); }],
+        ["Show in folder", () => showFile(video)],
+        ["Rename", () => rename(item, video)],
+        ["Move to…", () => void moveTo([video])],
+        ["Delete", () => void remove([video])],
+    ];
+}
+
+function createLine(videos: LibraryItem[], { folder = null, child = false }: { folder?: string | null; child?: boolean } = {}): HTMLElement {
+    const [video] = videos;
+    const key = folder ?? video.path;
+    const actions = () => actionsFor(item, videos, folder);
+    const item = createItem(child ? episodeOf(video) : video.name, folder ? null : detailLink(video), actions);
+    item.dataset.key = key;
+    item.classList.toggle("child", child);
+    const text = item.querySelector<HTMLElement>(".text")!;
+    const file = fileOf(video.path);
+    const facts = `${size(sizeOf(videos))} · ${dateOf(video.completedAt)}`;
+    addText(text, "caption file", folder ? count(videos.length, "episode") : [!child && episodeOf(video), file].filter(Boolean).join(" · "));
+    addText(text, "caption small", facts);
+    if (!folder) item.title = video.path;
+    item.prepend(child ? document.createElement("div") : createPoster(video));
+    addText(item, "size", size(sizeOf(videos)));
+    addText(item, "date", dateOf(videos.reduce((last, { completedAt }) => completedAt > last ? completedAt : last, "")));
+    const { buttons, addMore } = createButtons(item, actions);
+    if (folder) {
+        item.setAttribute("aria-expanded", String(isOpen(folder)));
+        addButton(buttons, "toggle", ARROW, "Show the episodes", () => toggleFolder(folder));
+    } else {
+        addButton(buttons, "play", ICONS.play, "Play", () => void play(video, video));
+        addButton(buttons, "quiet", ICONS.folder, "Show in folder", () => showFile(video));
+    }
+    addButton(buttons, "quiet remove", ICONS.remove, "Delete", () => void remove(videos));
+    addMore();
+    const pick = createButton("pick", () => choose(key, videos, "toggle"));
+    pick.tabIndex = -1;
     pick.innerHTML = ICONS.completed;
-    pick.setAttribute("role", "checkbox");
-    pick.setAttribute("aria-label", `Select ${video.name}`);
-    pick.setAttribute("aria-checked", String(chosen.has(video.path)));
+    pick.setAttribute("aria-label", `Select ${item.getAttribute("aria-label")}`);
+    pick.addEventListener("click", (e) => {
+        if (!e.shiftKey) return;
+        e.stopImmediatePropagation(); // not the press above
+        choose(key, videos, "range");
+    }, true);
     item.prepend(pick);
-    item.addEventListener("click", () => { if (selecting) choose(video, pick); });
+    item.addEventListener("click", (e) => {
+        if (!e.detail || (e.target as Element).closest("input")) return;
+        if (e.detail > 1) return; // a double click
+        choose(key, videos, e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "only");
+    });
+    item.addEventListener("dblclick", (e) => {
+        if ((e.target as Element).closest("input")) return;
+        if (folder) toggleFolder(folder);
+        else void play(video, video);
+    });
     return item;
 }
 
+// while searching everything that was found is shown
+const isOpen = (folder: string) => open.has(folder) || !!search?.value.trim();
+
+function toggleFolder(folder: string): void {
+    if (!open.delete(folder)) open.add(folder);
+    showSaved();
+}
+
+function createMenu(): HTMLElement {
+    const element = document.createElement("div");
+    element.className = "enhanced-downloads-menu";
+    element.popover = "auto"; // closes itself on Escape and a click outside
+    element.setAttribute("role", "menu");
+    element.addEventListener("toggle", (e) => {
+        const shown = (e as ToggleEvent).newState === "open";
+        if (shown) window.addEventListener("scroll", placeMenu, true);
+        else window.removeEventListener("scroll", placeMenu, true);
+        if (!shown) opener = null;
+    });
+    element.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation(); // Stremio would leave the page
+        element.hidePopover();
+    });
+    document.body.append(element);
+    return element;
+}
+
+function toggleMenu(from: HTMLElement, actions: Action[], point?: { x: number; y: number }): void {
+    if (!menu) return;
+    if (opener === from && !point) return menu.hidePopover();
+    menu.replaceChildren();
+    for (const [text, press] of actions) {
+        addAction(menu, "", text, () => {
+            menu!.hidePopover();
+            press();
+        }).setAttribute("role", "menuitem");
+    }
+    if (!menu.matches(":popover-open")) menu.showPopover();
+    opener = from;
+    const { left, top } = from.getBoundingClientRect();
+    openedAt = point ? { x: point.x - left, y: point.y - top } : null;
+    placeMenu();
+    menu.querySelector("button")!.focus();
+}
+
+// next to its line or the mouse, also while the page scrolls
+function placeMenu(): void {
+    if (!menu || !opener) return;
+    const { left, right, top, bottom } = opener.getBoundingClientRect();
+    if (bottom < 0 || top > innerHeight) return menu.hidePopover();
+    const { offsetHeight, offsetWidth } = menu;
+    if (openedAt) {
+        menu.style.left = `${Math.min(left + openedAt.x, innerWidth - offsetWidth - 8)}px`;
+        menu.style.top = `${Math.max(8, Math.min(top + openedAt.y, innerHeight - offsetHeight - 8))}px`;
+        return;
+    }
+    const below = bottom + offsetHeight <= innerHeight - 8;
+    menu.style.top = `${below ? bottom : Math.max(8, top - offsetHeight)}px`;
+    menu.style.left = `${Math.max(8, right - offsetWidth)}px`;
+}
+
 async function remove(videos: LibraryItem[]): Promise<void> {
-    if (!await deleteSaved(videos.map(({ videoId, path }) => ({ videoId, version: path })))) return;
-    selecting = false;
+    if (!videos.length || !await deleteSaved(videos.map(({ videoId, path }) => ({ videoId, version: path })))) return;
     await refreshDownloadManager();
 }
 
-function choose({ path }: LibraryItem, pick: HTMLElement): void {
-    if (!chosen.delete(path)) chosen.add(path);
-    pick.setAttribute("aria-checked", String(chosen.has(path)));
+async function moveTo(videos: LibraryItem[]): Promise<void> {
+    const folder = await downloadsAPI.chooseDownloadFolder(getDownloadFolder());
+    if (!folder) return;
+    for (const { path } of videos) showBusy(path, "Waiting to move");
+    let problem: string | null = null;
+    let failed = 0;
+    for (const { path } of videos) {
+        showBusy(path, "Moving");
+        const error = await downloadsAPI.moveDownload(path, folder);
+        busy.delete(path);
+        if (!error) continue;
+        problem = error;
+        failed++;
+    }
+    chosen.clear();
+    await refreshPaths();
+    await refreshDownloadManager();
+    if (problem) toast("Downloads", failed > 1 ? `${failed} videos could not be moved. ${problem}` : problem, "fail");
+    else toast("Downloads", `${count(videos.length, "video")} moved to ${folder}`, "success");
+}
+
+function showBusy(path: string, text?: string): void {
+    if (text) busy.set(path, text);
+    const now = busy.get(path);
+    const item = lineOf(path);
+    if (!item || !now) return;
+    item.classList.add("busy");
+    setText(item, "file", now);
+}
+
+const lineOf = (key: string) => list?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) ?? null;
+
+// in the line itself, without the extension
+function rename(item: HTMLElement, video: LibraryItem): void {
+    const caption = item.querySelector<HTMLElement>(".file");
+    if (!caption || item.querySelector("input")) return;
+    const file = fileOf(video.path);
+    const dot = file.lastIndexOf(".");
+    const before = dot > 0 ? file.slice(0, dot) : file;
+    const input = document.createElement("input");
+    input.value = before;
+    input.spellcheck = false;
+    input.setAttribute("aria-label", "New file name");
+    let done = false;
+    const finish = async (save: boolean) => {
+        if (done) return;
+        done = true;
+        const name = input.value.trim();
+        input.replaceWith(caption);
+        if (!save || !name || name === before) return item.focus({ preventScroll: true });
+        const problem = await downloadsAPI.renameDownload(video.path, name);
+        if (problem) return toast("Downloads", problem, "fail");
+        chosen.clear();
+        await refreshPaths();
+        await refreshDownloadManager();
+    };
+    input.addEventListener("keydown", (e) => {
+        e.stopPropagation(); // Stremio has shortcuts
+        if (e.key === "Enter") void finish(true);
+        else if (e.key === "Escape") void finish(false);
+    });
+    input.addEventListener("blur", () => void finish(true));
+    caption.replaceWith(input);
+    input.focus();
+    input.select();
+}
+
+function choose(key: string, videos: LibraryItem[], how: "only" | "toggle" | "range"): void {
+    const paths = videos.map(({ path }) => path);
+    const all = paths.every(path => chosen.has(path));
+    if (how === "range" && lastChosen) {
+        const lines = [...savedPart!.querySelectorAll<HTMLElement>("[data-key]")];
+        const [from, to] = [lastChosen, key].map(k => lines.findIndex(line => line.dataset.key === k)).sort((a, b) => a - b);
+        if (from >= 0) for (const line of lines.slice(from, to + 1)) for (const path of pathsOf(line)) chosen.add(path);
+    } else if (how === "only") {
+        const alone = all && picked().length === paths.length;
+        chosen.clear();
+        if (!alone) for (const path of paths) chosen.add(path);
+    } else {
+        for (const path of paths) {
+            if (all) chosen.delete(path);
+            else chosen.add(path);
+        }
+    }
+    if (how !== "range") lastChosen = key;
+    showChosen();
+}
+
+// a line is a video, or a series with all its episodes that were found
+function pathsOf(line: HTMLElement): string[] {
+    const key = line.dataset.key!;
+    return line.hasAttribute("aria-expanded") ? found().flatMap(({ episode, metaId, path }) => episode != null && metaId === key ? [path] : []) : [key];
+}
+
+function chooseAll(): void {
+    const visible = found();
+    const all = visible.some(({ path }) => !chosen.has(path));
+    chosen.clear();
+    if (all) for (const { path } of visible) chosen.add(path);
     showChosen();
 }
 
 function showChosen(): void {
-    const button = savedPart?.querySelector<HTMLButtonElement>(".delete");
-    if (!button) return;
-    const shown = found();
-    const picked = shown.filter(({ path }) => chosen.has(path));
-    const total = picked.reduce((sum, video) => sum + video.size, 0);
-    button.disabled = !picked.length;
-    button.querySelector("span")!.textContent = picked.length ? `Delete ${picked.length} · ${size(total)}` : "Delete";
-    savedPart!.querySelector(".all span")!.textContent = picked.length === shown.length ? "Select none" : "Select all";
+    if (!savedPart) return showTools();
+    const mark = (line: Element, paths: string[]) => {
+        const n = paths.filter(path => chosen.has(path)).length;
+        line.classList.toggle("chosen", n > 0 && n === paths.length);
+        line.classList.toggle("some", n > 0 && n < paths.length);
+        if (line.matches("[data-key]")) line.setAttribute("aria-selected", String(n > 0 && n === paths.length));
+    };
+    for (const line of savedPart.querySelectorAll<HTMLElement>("[data-key]")) mark(line, pathsOf(line));
+    const columns = savedPart.querySelector(".enhanced-downloads-columns");
+    if (columns) mark(columns, found().map(({ path }) => path));
+    showTools();
 }
 
-function addAction(parent: HTMLElement, className: string, text: string, press: () => void, icon = ""): HTMLButtonElement {
+function addAction(parent: HTMLElement, className: string, text: string, press: () => void): HTMLButtonElement {
     const button = createButton(className, press);
     delete button.dataset.gamepadSkip;
-    button.innerHTML = `${icon}<span></span>`;
-    button.querySelector("span")!.textContent = text;
+    button.textContent = text;
     parent.append(button);
     return button;
 }
 
-function createGroup(): HTMLElement {
-    const group = document.createElement("div");
-    group.className = "group";
-    return group;
-}
-
-function addSort(parent: HTMLElement): void {
-    const menu = document.createElement("div");
-    menu.className = "enhanced-downloads-menu";
-    menu.popover = "auto"; // closes itself on Escape and a click outside
-    menu.setAttribute("role", "menu");
-    const current = currentSort();
-    for (const { id, label } of SORTS) {
-        const item = addAction(menu, "", label, () => {
-            localStorage.setItem(STORAGE_KEYS.DOWNLOAD_SORT, id);
-            showSaved(".sort");
-        }, ICONS.completed);
-        item.setAttribute("role", "menuitemradio");
-        item.setAttribute("aria-checked", String(id === current.id));
+// The filters, and at the bottom what to do with the selected videos
+function showTools(): void {
+    const chips = tools?.querySelector<HTMLElement>(".chips");
+    if (!chips) return;
+    const videos = picked();
+    if (selectedBar) {
+        selectedBar.hidden = !videos.length;
+        setText(selectedBar, "count", `${videos.length} selected · ${size(sizeOf(videos))}`);
     }
-    const button = addAction(parent, "sort", current.label, () => {
-        const { right, bottom } = button.getBoundingClientRect();
-        menu.style.top = `${bottom + 6}px`;
-        menu.style.right = `${document.documentElement.clientWidth - right}px`;
-        if (!menu.togglePopover()) return;
-        menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    }, SORT_ICON);
-    button.popoverTargetElement = menu; // or a click on it closes the menu and opens it again
-    button.title = "Sort downloads";
-    button.setAttribute("aria-haspopup", "menu");
-    button.setAttribute("aria-label", `Sort downloads: ${current.label}`);
-    menu.addEventListener("toggle", (e) => button.setAttribute("aria-expanded", String((e as ToggleEvent).newState === "open")));
-    menu.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape") return;
-        e.preventDefault();
-        e.stopPropagation(); // Stremio would leave the page
-        menu.hidePopover();
-    });
-    parent.append(menu);
-}
-
-function currentSort(): typeof SORTS[number] {
-    const id = localStorage.getItem(STORAGE_KEYS.DOWNLOAD_SORT);
-    return SORTS.find(s => s.id === id) ?? SORTS[0];
-}
-
-function select(on: boolean): void {
-    selecting = on;
-    chosen.clear();
-    showSaved(on ? ".all" : ".select");
-}
-
-// focus is what was pressed, or what took its place
-function showSaved(focus?: string): void {
-    if (!savedPart) return;
-    savedPart.classList.toggle("selecting", selecting);
-    const shown = found();
-    savedPart.hidden = !shown.length;
-    const total = shown.reduce((sum, video) => sum + video.size, 0);
-    const head = createHeading("Downloaded", `${shown.length} ${shown.length === 1 ? "video" : "videos"} · ${size(total)}`);
-    const group = createGroup();
-    head.append(group);
-    if (selecting) {
-        addAction(group, "all", "Select all", () => {
-            const visible = found();
-            const all = visible.some(({ path }) => !chosen.has(path));
-            chosen.clear();
-            if (all) for (const { path } of visible) chosen.add(path);
-            showSaved(".all");
+    const kinds = new Set([...saved, ...unfinished.map(({ meta }) => meta)].map(meta => meta?.episode != null));
+    if (kinds.size < 2) filter = "All";
+    const focused = chips.contains(document.activeElement);
+    chips.replaceChildren();
+    if (kinds.size < 2) return;
+    for (const kind of FILTERS) {
+        const chip = addAction(chips, "", kind, () => {
+            filter = kind;
+            showSaved();
+            showFound();
         });
-        addAction(group, "cancel", "Cancel", () => select(false));
-        addAction(head, "delete", "Delete", () => void remove(found().filter(({ path }) => chosen.has(path))), ICONS.remove);
-    } else {
-        addSort(group);
-        addAction(group, "select", "Select", () => select(true));
+        chip.setAttribute("aria-pressed", String(kind === filter));
+        if (focused && kind === filter) chip.focus();
     }
-    savedPart.replaceChildren(head, createList(shown.sort(currentSort().compare).map(createSaved)));
+}
+
+function createSelectedBar(): HTMLElement {
+    const bar = document.createElement("div");
+    bar.className = "enhanced-downloads-selected";
+    bar.hidden = true;
+    addText(bar, "count");
+    addAction(bar, "act", "Move to…", () => void moveTo(picked()));
+    addAction(bar, "act delete", "Delete", () => void remove(picked()));
+    addAction(bar, "", "Cancel", () => {
+        chosen.clear();
+        showChosen();
+    });
+    return bar;
+}
+
+function createColumns(): HTMLElement {
+    const head = document.createElement("div");
+    head.className = "enhanced-downloads-columns";
+    const all = createButton("pick", chooseAll);
+    delete all.dataset.gamepadSkip;
+    all.innerHTML = ICONS.completed;
+    all.title = "Select all";
+    all.setAttribute("aria-label", all.title);
+    head.append(all);
+    const current = currentSort();
+    for (const { label, className, down, up } of COLUMNS) {
+        const button = addAction(head, className, label, () => {
+            localStorage.setItem(STORAGE_KEYS.DOWNLOAD_SORT, current === down ? up : down);
+            showSaved();
+            savedPart?.querySelector<HTMLElement>(`.enhanced-downloads-columns .${className}`)?.focus();
+        });
+        button.insertAdjacentHTML("beforeend", ARROW);
+        button.title = `Sort by ${label.toLowerCase()}`;
+        // the arrow points down for A to Z, and for the largest and newest first
+        if (current === down || current === up) button.dataset.sort = current === down ? "down" : "up";
+    }
+    return head;
+}
+
+function currentSort(): string {
+    const id = localStorage.getItem(STORAGE_KEYS.DOWNLOAD_SORT);
+    return id && id in SORTS ? id : "newest";
+}
+
+function showSaved(): void {
+    if (!savedPart) return showTools();
+    const focused = savedPart.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>("[data-key]")?.dataset.key : null;
+    const shown = found();
+    // only what can be seen stays selected
+    const paths = new Set(shown.map(({ path }) => path));
+    for (const path of chosen) if (!paths.has(path)) chosen.delete(path);
+    savedPart.hidden = !shown.length;
+    const lines = entriesOf(shown).sort(SORTS[currentSort()]).flatMap(({ videos, folder }) => folder
+        ? [createLine(videos, { folder }), ...(isOpen(folder) ? videos.map(video => createLine([video], { child: true })) : [])]
+        : [createLine(videos)]);
+    savedPart.replaceChildren(createHeading("Downloaded", `${count(shown.length, "video")} · ${size(sizeOf(shown))}`), createColumns(), ...lines);
+    for (const path of busy.keys()) showBusy(path);
     showChosen();
-    if (focus) savedPart.querySelector<HTMLElement>(focus)?.focus();
+    if (focused) lineOf(focused)?.focus({ preventScroll: true });
 }
 
 function showFound(): void {
@@ -450,7 +789,6 @@ function createSearch(): HTMLInputElement {
     input.placeholder = "Search downloads";
     input.setAttribute("aria-label", input.placeholder);
     input.spellcheck = false;
-    input.hidden = true;
     input.addEventListener("input", () => {
         showSaved();
         showFound();
@@ -482,13 +820,6 @@ function createHeading(text: string, detail = ""): HTMLElement {
     return head;
 }
 
-function createList(items: HTMLElement[]): HTMLElement {
-    const group = document.createElement("div");
-    group.className = "enhanced-downloads-list";
-    group.append(...items);
-    return group;
-}
-
 async function pauseOrContinueAll(): Promise<void> {
     const active = unfinished.filter(d => !isWaiting(d));
     // the last one first, or the next in line starts each time
@@ -510,10 +841,8 @@ export async function refreshDownloadManager(): Promise<void> {
     if (mine !== latest || !list) return;
     unfinished = running;
     saved = videos;
-    savedPart = null;
-    const paths = new Set(videos.map(({ path }) => path));
-    for (const path of chosen) if (!paths.has(path)) chosen.delete(path);
-    if (!videos.length) selecting = false;
+    const focused = list.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>("[data-key]")?.dataset.key : null;
+    if (menu?.matches(":popover-open")) menu.hidePopover(); // its line is replaced
     const parts: HTMLElement[] = [];
     if (running.length) {
         const head = createHeading("Downloading");
@@ -524,18 +853,13 @@ export async function refreshDownloadManager(): Promise<void> {
         }
         const part = document.createElement("div");
         part.className = "running";
-        part.append(head, createList(running.map(createUnfinished)));
+        part.append(head, ...running.map(createUnfinished));
         parts.push(part);
     }
-    if (saved.length) {
-        savedPart = document.createElement("div");
-        showSaved();
-        parts.push(savedPart);
-    }
-    if (search) {
-        search.hidden = !parts.length;
-        if (!parts.length) search.value = "";
-    }
+    savedPart = saved.length ? document.createElement("div") : null;
+    if (savedPart) parts.push(savedPart);
+    if (!parts.length && search) search.value = "";
+    if (tools) tools.hidden = !parts.length;
     if (parts.length) {
         const nothing = createMessage("No downloads found", "Try another name or episode.");
         nothing.classList.add("nothing-found");
@@ -544,13 +868,15 @@ export async function refreshDownloadManager(): Promise<void> {
         parts.push(createMessage("No downloads yet", "Press the download button next to a stream to save it."));
     }
     list.replaceChildren(...parts);
+    showSaved();
     showFound();
     showPauseAll();
-    void refreshDownloadFolder();
+    if (focused) lineOf(focused)?.focus({ preventScroll: true });
+    void refreshDownloadFolder(saved);
 }
 
 function onProgress(progress: DownloadProgress): void {
-    if (!list?.isConnected || !location.hash.startsWith(`${ENHANCED_ROUTE}/downloads`)) return;
+    if (!list?.isConnected || !isHere()) return;
     const item = list.querySelector<HTMLElement>(`[data-download="${CSS.escape(progress.id)}"]`);
     if (!item || progress.state === "completed" || progress.state === "cancelled") {
         void refreshDownloadManager();
@@ -561,12 +887,52 @@ function onProgress(progress: DownloadProgress): void {
     showPauseAll();
 }
 
+const isHere = () => location.hash.startsWith(`${ENHANCED_ROUTE}/downloads`);
+
+// Ctrl+A, Delete, F2, Space and Escape, like in a file manager
+function onKey(e: KeyboardEvent): void {
+    const target = e.target as Element;
+    if (!list?.isConnected || !isHere() || target.closest("input, [popover], [class*='modal']")) return;
+    if (target !== document.body && !page?.contains(target)) return;
+    const line = target.closest<HTMLElement>("[data-key]");
+    const videos = picked();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && saved.length) {
+        if (videos.length < found().length) chooseAll();
+    } else if (e.key === "Delete" && videos.length) {
+        void remove(videos);
+    } else if (e.key === "F2" && videos.length === 1) {
+        const item = lineOf(videos[0].path);
+        if (item) rename(item, videos[0]);
+    } else if (e.key === " " && line && line === target && savedPart?.contains(line)) {
+        const paths = pathsOf(line);
+        choose(line.dataset.key!, saved.filter(({ path }) => paths.includes(path)), "toggle");
+    } else if (e.key === "Escape" && videos.length) {
+        chosen.clear();
+        showChosen();
+    } else {
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+}
+
 export function buildDownloadsCategoryContent(category: HTMLElement): void {
+    page = category;
     list = document.createElement("div");
     search = createSearch();
-    category.append(createDownloadFolderRow(), search, list);
+    tools = document.createElement("div");
+    tools.className = "enhanced-downloads-tools";
+    tools.hidden = true;
+    const chips = document.createElement("div");
+    chips.className = "chips";
+    tools.append(chips, search);
+    menu ??= createMenu();
+    selectedBar = createSelectedBar();
+    category.append(tools, createDownloadFolderRow(), list, selectedBar);
     void refreshDownloadManager();
     if (listening) return;
     listening = true;
     downloadsAPI.onDownloadProgress(onProgress);
+    downloadsAPI.onMoveProgress((path, percent) => { if (busy.has(path)) showBusy(path, `Moving ${percent}%`); });
+    window.addEventListener("keydown", onKey, true);
 }

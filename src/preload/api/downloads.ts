@@ -52,6 +52,25 @@ export const downloadsAPI = {
     showDownload: (path: string): Promise<boolean> => {
         return ipcRenderer.invoke(IPC_CHANNELS.SHOW_DOWNLOAD, path);
     },
+    // in the video player of the computer
+    openDownload: (path: string): Promise<boolean> => {
+        return ipcRenderer.invoke(IPC_CHANNELS.OPEN_DOWNLOAD, path);
+    },
+    // a name without extension. Gives back what went wrong, or null
+    renameDownload: (path: string, name: string): Promise<string | null> => {
+        return ipcRenderer.invoke(IPC_CHANNELS.RENAME_DOWNLOAD, path, name);
+    },
+    // null is the normal downloads folder. Gives back what went wrong, or null
+    moveDownload: (path: string, folder: string | null): Promise<string | null> => {
+        return ipcRenderer.invoke(IPC_CHANNELS.MOVE_DOWNLOAD, path, folder);
+    },
+    onMoveProgress: (callback: (path: string, percent: number) => void) => {
+        ipcRenderer.on(IPC_CHANNELS.MOVE_PROGRESS, (_event, path, percent) => callback(path, percent));
+    },
+    // puts a waiting one at the front
+    downloadNext: (id: string): Promise<boolean> => {
+        return ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_NEXT, id);
+    },
     getDownloadsPath: (): Promise<string> => {
         return ipcRenderer.invoke(IPC_CHANNELS.GET_DOWNLOADS_PATH);
     },

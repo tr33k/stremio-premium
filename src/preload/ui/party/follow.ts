@@ -25,13 +25,14 @@ const FILE_OF = `(s => ({
 const tidy = <T extends FileHint>(file: T): T => ({ ...file, about: file.about.split(/\s+/).filter(word => word && !word.includes("://")).join(" ").slice(0, 300) });
 
 // what's playing on the player page: names for the others and which file it is
-export async function readPlaying(): Promise<{ name: string; label: string; file: FileHint } | null> {
-    const playing = await evalWithin<{ name: string; label: string; file: FileHint }>(`core.getState("player").then(p => {
+export async function readPlaying(): Promise<{ name: string; label: string; video: string; file: FileHint } | null> {
+    const playing = await evalWithin<{ name: string; label: string; video: string; file: FileHint }>(`core.getState("player").then(p => {
         const s = p.selected?.stream;
         if (!s) return null;
         const { season, episode } = p.seriesInfo || {};
         return {
             name: p.metaItem?.content?.name || "",
+            video: p.selected.streamRequest?.path?.id || "",
             label: episode ? (season ? "S" + season : "") + "E" + episode : "",
             file: (${FILE_OF})(s),
         };
@@ -60,12 +61,12 @@ export function setPageAnimation(on: boolean): void {
 }
 
 // Stremio sometimes puts the page before back, then the link has to be opened again
-async function openPlayer(link: string, title: Title, current: () => boolean): Promise<void> {
+async function openPlayer(link: string, title: Title, before: string, current: () => boolean): Promise<void> {
     location.hash = link;
     for (let i = 0; i < 4; i++) {
         await wait(LOOK_MS);
         if (!current()) return;
-        if (isPickingFor(title)) {
+        if (isPickingFor(title) || (location.hash === before && before !== link)) {
             location.hash = link;
             return;
         }
@@ -83,18 +84,21 @@ export async function openTitle(title: Title, file: FileHint | null, current: ()
         location.hash = own.player!;
         return "same";
     }
+    const before = location.hash;
+    let tries = 0;
     location.hash = detailRoute(title);
     const start = Date.now();
     while (Date.now() - start < GIVE_UP_MS) {
         await wait(LOOK_MS);
         if (!current()) return "same";
+        if (location.hash === before && tries++ < 4) location.hash = detailRoute(title);
         if (!isPickingFor(title)) return "list";
         const found = await readStreams(title);
         if (!found || !current() || !isPickingFor(title)) continue;
         const choice = chooseStream(found.streams, file);
         // another add-on may still have the same file
         if (choice && (choice.sure || !found.loading || Date.now() - start > SIMILAR_MS)) {
-            await openPlayer(choice.link, title, current);
+            await openPlayer(choice.link, title, before, current);
             return choice.same ? "same" : "similar";
         }
         if (!found.loading && Date.now() - start > EMPTY_MS) return "list";

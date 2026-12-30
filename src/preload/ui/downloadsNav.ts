@@ -15,8 +15,8 @@ const ICON = '<path d="M256 64v256m0 0 96-96m-96 96-96-96M80 320v80a48 48 0 0 0 
 const STYLES = `
 [${OPEN}] ${SELECTORS.NAV_MENU}, [${OPEN}] ${SELECTORS.SETTINGS_PANE} > :not(.enhanced-page-container),
 [${OPEN}] #enhanced > :is(.enhanced-head, .enhanced-back-link) { display: none !important; }
-[${OPEN}] #enhanced .enhanced-category-title { font-size: 1.75rem; }
-[${OPEN}] :is(.enhanced-page-container, #enhanced, #enhanced > .enhanced-category) { width: 100%; max-width: 80rem !important; }
+[${OPEN}] :is(.enhanced-page-container, #enhanced, #enhanced > .enhanced-category) { width: 100%; max-width: none !important; overflow: visible; }
+[${OPEN}] :is(${SELECTORS.SETTINGS_PANE}, .enhanced-page-container, #enhanced) { gap: 0; margin: 0; padding: 0; }
 [${MARK}] [class*="label-"] { padding: 0 !important; }  /* the word just fits */
 `;
 

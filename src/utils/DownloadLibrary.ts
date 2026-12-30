@@ -46,6 +46,7 @@ const CONTENT_TYPES: Record<string, string> = {
 
 const TORRENT_FILE = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/([0-9a-f]{40})\/(\d+)\/?(?:\?|$)/i;
 const TORRENT_CREATE = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/([0-9a-f]{40})\/create(?:\?|$)/i;
+const SERVER_REQUEST = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/[^?]*\?/i;
 // Stremio plays streams that need special headers through the streaming server
 const PROXIED = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/proxy\/([^/]+)(\/.*)$/i;
 
@@ -144,14 +145,21 @@ class DownloadLibrary {
     public redirect(url: string, body?: Buffer): string | null {
         const create = TORRENT_CREATE.exec(url);
         if (create) return this.createdUrl(create[1].toLowerCase(), body);
-        if (/^[^?]*\/opensubHash\?/.test(url)) {
-            const request = new URL(url);
-            const local = this.localUrl(request.searchParams.get("videoUrl") ?? "");
-            if (!local) return null;
-            request.searchParams.set("videoUrl", local);
-            return request.href;
+        if (TORRENT_FILE.test(url)) return this.localUrl(url);
+        return SERVER_REQUEST.test(url) ? this.withLocalVideo(url) : null;
+    }
+
+    // "/hlsv2/probe?mediaURL=", "/opensubHash?videoUrl=" and so on. The server opens the video itself for these.
+    private withLocalVideo(url: string): string | null {
+        const request = new URL(url);
+        let changed = false;
+        for (const [name, value] of [...request.searchParams]) {
+            const local = value.startsWith("http") ? this.localUrl(value) : null;
+            if (!local || local === value) continue;
+            request.searchParams.set(name, local);
+            changed = true;
         }
-        return TORRENT_FILE.test(url) ? this.localUrl(url) : null;
+        return changed ? request.href : null;
     }
 
     // The page opens the torrent first, and may ask which of its files is the right one
@@ -195,13 +203,21 @@ class DownloadLibrary {
     }
 
     /** Deletes the file from disk and forgets it. With a stream id or path only that version of the video. */
-    public remove(videoId: string, version?: string): boolean {
+    public remove(videoId: string, version?: string): string | null {
         const entry = this.load().find(e => e.videoId === videoId && (!version || e.streamId === version || e.path === version));
-        if (!entry) return false;
+        if (!entry) return null;
         if (existsSync(entry.path)) unlinkSync(entry.path);
         this.entries = this.load().filter(e => e !== entry);
         this.save();
-        return true;
+        return entry.path;
+    }
+
+    /** The file was moved or renamed. */
+    public relocate(from: string, to: string): void {
+        const entry = this.load().find(e => e.path === from);
+        if (!entry) return;
+        entry.path = to;
+        this.save();
     }
 
     public has(path: string): boolean {

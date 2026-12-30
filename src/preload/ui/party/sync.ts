@@ -2,7 +2,8 @@
 import { addShellMessageListener, isEmbeddedMpvEnabled, setSpeedForPage } from "../mpvShellBridge";
 import { getVideo } from "../player/playerPage";
 import { isPickingFor, openTitle, readPlaying, setPageAnimation } from "./follow";
-import { Playback, Room, Status, Title, clock, keyOf, lowest, positionOf } from "./room";
+import { isSameFile } from "./streamChoice";
+import { FileHint, Playback, Room, Status, Title, clock, keyOf, lowest, positionOf } from "./room";
 
 const TICK_MS = 250;
 const SETTLE_MS = 800; // how long the player gets to do what we asked for
@@ -22,6 +23,9 @@ const OTHER_CUT_S = 3;
 const LOST_S = 2; // this far off for LOST_MS and there's a button to catch up
 const LOST_MS = 2_500;
 const COUNTDOWN_MS = 3_500;
+const LEFT_MS = 1_200; // the next episode opens sooner than that
+const JUST_OPENED_MS = 10_000; // we can become the host a moment after we opened something
+const OVER = 0.95; // after this much of it, leaving means it's over
 
 let waitingForCache = false;
 let oldVideoAt = 0; // when another title was opened and mpv still has the last one
@@ -103,7 +107,14 @@ const turnOf = ({ turn, title }: Playback): string => title ? `${turn} ${keyOf(t
 
 export class Sync {
     private readonly timer = setInterval(() => this.tick(), TICK_MS);
-    private route = ""; // the title we have open
+    private page = ""; // the player page we have open
+    private route = ""; // and its title
+    private source = { turn: "", stream: "" }; // the stream we opened for the room's title
+    private keptFor = ""; // only the stream changed, so it goes on where it was
+    private openedAt = 0;
+    private wasHost = false; // the last time we looked
+    private leftSince = 0; // the host closed the video
+    private length = 0;
     private turn = ""; // the last title we went along with
     private following = ""; // the title we're opening right now
     private announcing = false;
@@ -163,10 +174,10 @@ export class Sync {
         return [...members.values()].some(m => this.room.leads(m.id) && m.turn === playback.turn && m.status !== "away");
     }
 
-    // the host, or anyone when everyone's in control, has to open something first
+    // the host has to open something first
     public get isWaiting(): boolean {
-        const { status, mayControl } = this.room;
-        return !this.isOn && (!mayControl || status === "away");
+        const { status, isHost } = this.room;
+        return !this.isOn && (!isHost || status === "away");
     }
 
     // null when we're with the others
@@ -212,8 +223,7 @@ export class Sync {
 
     private readonly onPage = (e: HashChangeEvent): void => {
         rememberPage(e);
-        const key = keyOf(titleFromRoute());
-        if (key && key !== this.route && isEmbeddedMpvEnabled()) oldVideoAt = clock();
+        if (titleFromRoute() && routeOf(e.newURL) !== this.page && isEmbeddedMpvEnabled()) oldVideoAt = clock();
     };
 
     private readonly onTime = (e: Event): void => {
@@ -242,7 +252,8 @@ export class Sync {
         const waiting = [...members.values()].filter(m => {
             if (!counts(m.id) || m.status === "apart" || now - m.seenAt > MISSING_MS) return false;
             if (m.turn < playback.turn) return now - turnAt < HEARD_MS;
-            if (m.status === "away") return playback.hold && now - turnAt < COMING_MS;
+            // the host is looking for something else, then we don't go on without them
+            if (m.status === "away") return playback.hold && (now - turnAt < COMING_MS || (rules.hostOnly && m.id === rules.host));
             return m.status !== "ready" || (playback.hold && m.v < playback.v && now - this.holdSince < HEARD_MS);
         }).map(m => m.id);
         if (counts(this.room.id) && (this.room.status === "loading" || this.room.status === "picking")) waiting.push(this.room.id);
@@ -270,8 +281,12 @@ export class Sync {
         const { room } = this;
         const opened = titleFromRoute();
         const key = keyOf(opened);
-        if (key !== this.route) {
-            this.leftAt = this.route && key ? this.position.pos : 0;
+        const page = opened ? routeOf(location.hash) : "";
+        if (page !== this.page) {
+            const before = this.route;
+            this.page = page;
+            this.openedAt = clock();
+            this.leftAt = before && key && before !== key ? this.position.pos : 0;
             this.shift = 0;
             this.stalls = [];
             this.route = key;
@@ -279,15 +294,27 @@ export class Sync {
             this.last = null;
             this.stalledSince = 0;
             this.apart = this.inStep = false;
-            if (opened && key !== keyOf(room.playback.title)) void this.announce(opened);
+            if (opened && (key !== keyOf(room.playback.title) || this.isOtherStream(page))) void this.announce(opened);
         }
         const { title } = room.playback;
-        // we had it open before we became the host
-        if (opened && !title && room.mayControl && !this.announcing) void this.announce(opened);
+        // we had it open before we became the host, or before we came back
+        const isMine = room.isHost && (room.isBack || (!this.wasHost && clock() - this.openedAt < JUST_OPENED_MS));
+        if (opened && !this.announcing && ((!title && room.isHost) || (isMine && key !== keyOf(title)))) void this.announce(opened);
+        this.wasHost = room.isHost;
+        if (room.isHost) room.isBack = false;
         if (room.mayControl) this.apart = false;
         const turn = turnOf(room.playback);
         const together = !!title && key === keyOf(title);
-        if (together) this.turn = turn;
+        if (together && turn !== this.turn && this.turn.endsWith(` ${key}`) && !this.announcing) {
+            // the same title, but they opened another stream of it
+            if (this.isOn) {
+                this.turn = turn;
+                void this.changeStream(title, turn);
+            }
+        } else if (together) {
+            this.turn = turn;
+            if (this.source.turn !== turn && !this.following) this.source = { turn, stream: page };
+        }
         // not when it's an old one and nobody's there anymore
         else if (title && turn !== this.turn && !this.announcing && this.isOn) {
             this.turn = turn;
@@ -295,6 +322,7 @@ export class Sync {
         }
 
         const video = getVideo();
+        this.checkLeft(together, turn);
         const { hold } = room.playback;
         if (!hold) this.holdSince = 0;
         else this.holdSince ||= clock();
@@ -305,6 +333,25 @@ export class Sync {
         this.checkCuts();
         if (ready) this.watch(video);
         else if (this.loaded) this.stalled(video);
+    }
+
+    private isOtherStream(page: string): boolean {
+        const { source, room } = this;
+        return room.isHost && !this.following && source.turn === turnOf(room.playback) && source.stream !== page;
+    }
+
+    // The host closed the video to look for another one: it waits for them, or the others would go on alone
+    private checkLeft(together: boolean, turn: string): void {
+        const { room } = this;
+        const { playing, hold, fresh } = room.playback;
+        if (together || this.source.turn !== turn || !room.isHost || !room.rules.hostOnly) this.leftSince = 0;
+        else {
+            this.leftSince ||= clock();
+            const over = this.length > 0 && positionOf(room.playback) > this.length * OVER;
+            if (clock() - this.leftSince < LEFT_MS || this.announcing || this.following) return;
+            this.leftSince = Infinity; // only once, a co-host can go on with it
+            if (playing && !hold && !fresh && !over && this.othersWatch()) room.setPlayback({ hold: true });
+        }
     }
 
     private track(video: HTMLVideoElement | null): void {
@@ -428,11 +475,12 @@ export class Sync {
         const { room } = this;
         const { by, fresh } = room.playback;
         this.loaded = true;
+        this.length = video.duration;
         // still our own correction, or the speed the user has
         const rate = Math.abs(video.playbackRate - this.rate) < 0.001 ? room.playback.rate : video.playbackRate;
         this.rate = video.playbackRate;
         this.noStallUntil = clock() + 6_000;
-        if (fresh ? by === room.id : !this.othersWatch() && room.mayControl) {
+        if (fresh ? by === room.id : !this.othersWatch() && room.mayControl && this.keptFor !== turnOf(room.playback)) {
             // Stremio can start the next episode where the last one was left
             if (fresh && this.leftAt > 30 && Math.abs(pos - this.leftAt) < 15) {
                 pos = 0;
@@ -576,10 +624,10 @@ export class Sync {
     private async announce(opened: Title): Promise<void> {
         const { room } = this;
         const key = keyOf(opened);
-        if (!room.mayControl) {
+        if (!room.isHost) {
             // the next episode can start here a moment before the host's
             setTimeout(() => {
-                if (this.route !== key || key === keyOf(room.playback.title) || room.mayControl || !room.members.has(room.rules.host)) return;
+                if (this.route !== key || key === keyOf(room.playback.title) || room.isHost || !room.members.has(room.rules.host)) return;
                 this.notify("This is only for you. The host picks what the room watches.");
             }, 4_000);
             return;
@@ -587,10 +635,15 @@ export class Sync {
         this.announcing = true;
         try {
             let playing: Awaited<ReturnType<typeof readPlaying>> = null;
-            for (let i = 0; i < 12 && !playing?.name && keyOf(titleFromRoute()) === key; i++) {
+            const same = keyOf(room.playback.title) === key;
+            const { page } = this;
+            // Stremio can still have the last one for a moment
+            const isOld = () => !playing?.name || (playing.video && playing.video !== opened.video) || (same && isSameFile(playing.file, room.playback.file));
+            for (let i = 0; i < (same ? 5 : 12) && isOld() && keyOf(titleFromRoute()) === key; i++) {
+                if (i) await new Promise(resolve => setTimeout(resolve, 250));
                 playing = await readPlaying();
-                if (!playing?.name) await new Promise(resolve => setTimeout(resolve, 250));
             }
+            if (same) return this.announceStream(page, playing?.file ?? null);
             // closed again, or the room got there first (the next episode)
             if (keyOf(titleFromRoute()) !== key || keyOf(room.playback.title) === key) return;
             const { name = "", label = "", file = null } = playing ?? {};
@@ -600,6 +653,26 @@ export class Sync {
         } finally {
             this.announcing = false;
         }
+    }
+
+    // Another stream of the same title: everyone changes to it and goes on from the same spot
+    private announceStream(page: string, file: FileHint | null): void {
+        const { room } = this;
+        const turn = turnOf(room.playback);
+        if (page !== this.page) return;
+        this.source = { turn, stream: page };
+        if (!file || isSameFile(file, room.playback.file)) return;
+        const next = room.playback.turn + 1;
+        this.turn = this.keptFor = this.source.turn = `${next} ${this.route}`;
+        const over = this.length > 0 && positionOf(room.playback) > this.length * OVER;
+        room.setPlayback({ file, turn: next, fresh: false, playing: true, hold: true, ...(over && { pos: 0 }) });
+    }
+
+    // we may already have the same one
+    private async changeStream(title: Title, turn: string): Promise<void> {
+        const playing = await readPlaying();
+        if (turnOf(this.room.playback) !== turn || isSameFile(playing?.file ?? null, this.room.playback.file)) return;
+        await this.follow(title, turn);
     }
 
     private async follow(title: Title, turn: string): Promise<void> {

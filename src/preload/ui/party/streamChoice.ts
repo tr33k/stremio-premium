@@ -21,6 +21,8 @@ function describe({ name, size, about }: FileHint) {
     return { words: words(text), quality: facts.quality === "other" ? "" : facts.quality, hdr: facts.hdr, gb: size ? size / 1024 ** 3 : facts.gb };
 }
 
+export const isSameFile = (a: FileHint | null, b: FileHint | null): boolean => !!a && !!b && sameness(a, b) > 0;
+
 function sameness(own: FileHint, file: FileHint): number {
     if (file.hash && own.hash.toLowerCase() === file.hash.toLowerCase() && own.idx === file.idx) return 3;
     if (file.name && own.name === file.name) return 2;

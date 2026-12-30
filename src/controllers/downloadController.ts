@@ -1,5 +1,5 @@
 import { app, ipcMain, BrowserWindow, dialog, shell } from "electron";
-import { WriteStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from "fs";
+import { WriteStream, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statfsSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { once } from "events";
 import { basename, dirname, join, resolve, sep, extname } from "path";
 import { homedir } from "os";
@@ -148,7 +148,7 @@ function resolveTarget(relativePath: string, folder?: string | null): string {
 }
 
 // Two versions of a movie have the same name, the second one becomes "Movie (2).mkv".
-function freeTarget(target: string, job: DownloadJob): string {
+function freeTarget(target: string, job?: DownloadJob): string {
     const ext = extname(target);
     const stem = target.slice(0, target.length - ext.length);
     const others = new Set([...jobs.values()].filter(j => j !== job && j.state !== "completed" && j.state !== "cancelled").map(j => j.target));
@@ -501,6 +501,111 @@ function importFiles(items: { path: string; meta: DownloadMeta }[], folders: (st
     return imported;
 }
 
+// --- moving and renaming saved files ---
+
+let moving: { controller: AbortController; part: string } | null = null;
+let lastMove: Promise<unknown> = Promise.resolve();
+
+// the download folder a file is in
+function rootOf(path: string): string | null {
+    return [downloadsRoot(), ...loadAllowedFolders()]
+        .filter(root => path.startsWith(root + sep))
+        .sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+// "Show/Season 1" goes with its last video. Never the download folder itself.
+function removeEmptyFolders(path: string): void {
+    const root = rootOf(path);
+    if (!root) return;
+    for (let dir = dirname(path); dir.startsWith(root + sep) && !loadAllowedFolders().includes(dir); dir = dirname(dir)) {
+        try {
+            rmdirSync(dir); // fails when something is in it
+        } catch {
+            return;
+        }
+    }
+}
+
+function rename(path: string, name: string): string | null {
+    if (!DownloadLibrary.has(path) || !existsSync(path)) return "The file isn't there anymore";
+    const target = join(dirname(path), sanitizeSegment(name) + extname(path));
+    if (!name.trim() || target === path) return null;
+    // the same name with other capitals is the same file on Windows
+    if (existsSync(target) && target.toLowerCase() !== path.toLowerCase()) return "There is already a file with this name";
+    try {
+        renameSync(path, target);
+    } catch (err) {
+        logger.error(`Could not rename a download: ${err}`);
+        return "Could not rename the file. It may still be open.";
+    }
+    DownloadLibrary.relocate(path, target);
+    savedFiles.add(target);
+    return null;
+}
+
+// To another drive it's copied first. The old file goes when the new one is complete.
+async function copyTo(path: string, target: string, send: (percent: number) => void): Promise<void> {
+    const total = statSync(path).size;
+    checkSpace(target, total);
+    const part = `${target}.part`;
+    const controller = new AbortController();
+    moving = { controller, part };
+    let copied = 0;
+    const timer = setInterval(() => send(Math.floor(copied / total * 100)), PROGRESS_INTERVAL_MS);
+    try {
+        const input = createReadStream(path, { highWaterMark: 1024 * 1024 });
+        input.on("data", chunk => { copied += chunk.length; });
+        await pipeline(input, createWriteStream(part), { signal: controller.signal });
+        renameSync(part, target);
+    } catch (err) {
+        if (existsSync(part)) unlinkSync(part);
+        throw err;
+    } finally {
+        clearInterval(timer);
+        moving = null;
+    }
+}
+
+async function move(path: string, folder: string | null, send: (percent: number) => void): Promise<string | null> {
+    if (quitting) return null;
+    if (!DownloadLibrary.has(path) || !existsSync(path)) return "The file isn't there anymore";
+    try {
+        const destination = baseFolder(folder);
+        const root = rootOf(path);
+        if (root === destination) return null;
+        const wanted = join(destination, root ? path.slice(root.length + 1) : basename(path));
+        mkdirSync(dirname(wanted), { recursive: true });
+        const target = freeTarget(wanted);
+        let copied = false;
+        try {
+            renameSync(path, target);
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+            await copyTo(path, target, send);
+            copied = true;
+        }
+        DownloadLibrary.relocate(path, target);
+        savedFiles.add(target);
+        if (copied) unlinkSync(path);
+        removeEmptyFolders(path);
+        return null;
+    } catch (err) {
+        logger.error(`Could not move a download: ${err}`);
+        return /^Not enough space/.test((err as Error).message) ? (err as Error).message : "Could not move the file. It may still be open.";
+    }
+}
+
+function downloadNext(id: string): boolean {
+    const job = jobs.get(id);
+    if (job?.state !== "queued") return false;
+    const others = [...jobs].filter(([key]) => key !== id);
+    jobs.clear();
+    jobs.set(id, job);
+    for (const [key, other] of others) jobs.set(key, other);
+    persist();
+    return true;
+}
+
 function cancel(id: string): boolean {
     const job = jobs.get(id);
     if (!job || (!UNFINISHED.includes(job.state) && job.state !== "failed")) return false;
@@ -523,6 +628,13 @@ export const downloadController = {
     stop: (): void => {
         quitting = true;
         controllers.forEach(controller => controller.abort(PAUSE));
+        if (!moving) return;
+        moving.controller.abort();
+        try {
+            unlinkSync(moving.part); // the old file is still there
+        } catch (err) {
+            logger.warn(`Could not delete an unfinished copy: ${err}`);
+        }
     },
 
     isBusy: (): boolean => [...jobs.values()].some(j => ACTIVE.includes(j.state)),
@@ -560,6 +672,20 @@ export const downloadController = {
             return true;
         });
 
+        // only videos, a download could be called anything
+        ipcMain.handle(IPC_CHANNELS.OPEN_DOWNLOAD, async (_, path: string) =>
+            DownloadLibrary.has(path) && VIDEO_EXT.test(path) && existsSync(path) && !await shell.openPath(path));
+        ipcMain.handle(IPC_CHANNELS.RENAME_DOWNLOAD, (_, path: string, name: string) => rename(path, name));
+        // one at a time
+        ipcMain.handle(IPC_CHANNELS.MOVE_DOWNLOAD, (event, path: string, folder: string | null) => {
+            const next = lastMove.then(() => move(path, folder, percent => {
+                if (!event.sender.isDestroyed()) event.sender.send(IPC_CHANNELS.MOVE_PROGRESS, path, percent);
+            }));
+            lastMove = next;
+            return next;
+        });
+        ipcMain.handle(IPC_CHANNELS.DOWNLOAD_NEXT, (_, id: string) => downloadNext(id));
+
         ipcMain.handle(IPC_CHANNELS.CHOOSE_DOWNLOAD_FOLDER, async (event, current?: string | null) => {
             const win = BrowserWindow.fromWebContents(event.sender);
             const options: Electron.OpenDialogOptions = {
@@ -575,7 +701,11 @@ export const downloadController = {
 
         ipcMain.handle(IPC_CHANNELS.GET_DOWNLOADED, (_, metaId: string) => DownloadLibrary.list(metaId));
         ipcMain.handle(IPC_CHANNELS.GET_SAVED_STREAMS, () => DownloadLibrary.savedStreams());
-        ipcMain.handle(IPC_CHANNELS.DELETE_DOWNLOADED, (_, videoId: string, version?: string) => DownloadLibrary.remove(videoId, version));
+        ipcMain.handle(IPC_CHANNELS.DELETE_DOWNLOADED, (_, videoId: string, version?: string) => {
+            const path = DownloadLibrary.remove(videoId, version);
+            if (path) removeEmptyFolders(path);
+            return !!path;
+        });
         ipcMain.handle(IPC_CHANNELS.GET_LIBRARY_SERVER_URL, () => DownloadLibrary.serverUrl());
 
         ipcMain.handle(IPC_CHANNELS.GET_DOWNLOADS_PATH, () => downloadsRoot());
