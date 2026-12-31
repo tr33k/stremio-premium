@@ -29,7 +29,7 @@ function sameness(own: FileHint, file: FileHint): number {
     return (file.size && own.size === file.size) || (file.about && steady(own.about) === steady(file.about)) ? 1 : 0;
 }
 
-export function chooseStream(streams: OwnStream[], file: FileHint | null): Choice | null {
+export function chooseStream(streams: OwnStream[], file: FileHint | null, maybeLive = false): Choice | null {
     const wanted = file ?? NO_FILE;
     let same = { link: "", score: 0 };
     for (const own of streams) {
@@ -42,7 +42,8 @@ export function chooseStream(streams: OwnStream[], file: FileHint | null): Choic
     let best = { link: "", points: -Infinity };
     for (const own of streams) {
         const it = describe(own);
-        if (!own.hash && !own.name && !it.gb && !it.quality) continue; // a message from the add-on, not a video
+        // a message from the add-on, not a video. Channels often have nothing but a name
+        if (!maybeLive && !own.hash && !own.name && !it.gb && !it.quality) continue;
         let points = 0;
         if (target.quality && it.quality === target.quality) points += 3;
         if (target.gb && it.gb) points += Math.max(0, 2 - Math.abs(Math.log2(it.gb / target.gb)));

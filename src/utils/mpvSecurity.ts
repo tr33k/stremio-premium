@@ -195,6 +195,7 @@ const ALLOWED_READ_ONLY_PROPERTIES = new Set<string>([
     'cache-buffering-state',
     'demuxer-cache-time',
     'demuxer-cache-duration',
+    'demuxer-start-time',
     'cache-speed',
     'track-list',
     'chapter-list',

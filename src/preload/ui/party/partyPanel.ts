@@ -630,13 +630,14 @@ const timeText = (seconds: number) => {
 function showProgress(): void {
     const video = progress && isOpen() && room?.status !== "away" ? getVideo() : null;
     if (!video || !(video.duration > 0)) return;
-    const now = timeText(video.currentTime);
+    const live = !!room!.playback.live;
+    const now = live ? "Live" : timeText(video.currentTime);
     if (progress!.dataset.now === now) return;
     progress!.dataset.now = now;
-    progress!.style.setProperty("--fill", `${Math.min(100, video.currentTime / video.duration * 100).toFixed(1)}%`);
+    progress!.style.setProperty("--fill", `${live ? 100 : Math.min(100, video.currentTime / video.duration * 100).toFixed(1)}%`);
     const [at, end] = progress!.nextElementSibling!.children;
     at.textContent = now;
-    end.textContent = timeText(video.duration);
+    end.textContent = live ? "" : timeText(video.duration);
 }
 
 function copyCode(button: HTMLElement): void {

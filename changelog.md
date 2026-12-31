@@ -9,6 +9,7 @@
 - Changed: only the host chooses what everyone watches.
 - Better: when the host opens another stream of the same movie or episode, everyone changes to it and goes on from the same spot.
 - Better: when the host closes the video to look for something else, the others wait instead of watching on alone.
+- Fixed: live channels didn't stay in sync. Everyone now lines up on the channel's own time.
 - Fixed: friends could stay on the old video when the host opened another one.
 - Fixed: a host who left the room or lost the connection came back as a guest. They get their room back now.
 - New: the Downloads page works like a file manager. Episodes of a series are grouped, you can sort by name, size or date, and select with Ctrl, Shift and Ctrl + A. Right-click a video to rename it, move it to another folder or drive, or open it in another player.

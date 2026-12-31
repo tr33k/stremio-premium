@@ -36,6 +36,7 @@ export interface Playback {
     rate: number;
     pos: number;
     at: number; // our clock, when it was at pos. Can be a moment from now, so all start together
+    live: "" | "own" | "clock"; // a live channel. "clock": pos is the channel's own time, the same for everyone
 }
 
 // Co-hosts can do what the host does, except for giving out roles and choosing what's on.
@@ -105,7 +106,7 @@ function readFile(value: unknown): FileHint | null {
 
 export class Room {
     public readonly members = new Map<string, Member>();
-    public playback: Playback = { v: 0, by: "", turn: 0, title: null, file: null, fresh: false, playing: false, hold: false, rate: 1, pos: 0, at: 0 };
+    public playback: Playback = { v: 0, by: "", turn: 0, title: null, file: null, fresh: false, playing: false, hold: false, rate: 1, pos: 0, at: 0, live: "" };
     public turnAt = 0; // when we heard about the title
     public rules: Rules;
     public isBack = false; // we just got our room back, what we have open counts
@@ -425,7 +426,7 @@ export class Room {
         this.playback = {
             v, by, turn, title, file: readFile(value.file),
             fresh: value.fresh === true, playing: value.playing === true, hold: value.hold === true,
-            rate: number(value.rate, 0.25, 4), pos: number(value.pos, 0, 1e6), at: member.sent - member.offset + number(value.startIn, 0, MAX_START_IN_MS),
+            rate: number(value.rate, 0.25, 4), pos: number(value.pos, 0, 1e11), live: value.live === "own" || value.live === "clock" ? value.live : "", at: member.sent - member.offset + number(value.startIn, 0, MAX_START_IN_MS),
         };
     }
 }

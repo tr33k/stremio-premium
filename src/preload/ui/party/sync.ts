@@ -1,4 +1,5 @@
 // Keeps our player with the room: does what the others did, and tells them what we did.
+import { mpvPlayerAPI } from "../../api/mpvPlayer";
 import { addShellMessageListener, isEmbeddedMpvEnabled, setSpeedForPage } from "../mpvShellBridge";
 import { getVideo } from "../player/playerPage";
 import { isPickingFor, openTitle, readPlaying, setPageAnimation } from "./follow";
@@ -26,8 +27,24 @@ const COUNTDOWN_MS = 3_500;
 const LEFT_MS = 1_200; // the next episode opens sooner than that
 const JUST_OPENED_MS = 10_000; // we can become the host a moment after we opened something
 const OVER = 0.95; // after this much of it, leaving means it's over
+const LIVE_GUESS_MS = 30_000; // a TV channel that didn't get longer in this time is a recording
+const LIVE_REACH_S = 60; // further off than this is another stream of the channel, with its own times
+const LIVE_EDGE_S = 1.5; // stay this far from the end of what's loaded
+const LIVE_COMING_MS = 5_000; // how long to wait for the part the others are at
+const LIVE_SHORT_MS = 3_000; // so long behind the others with nothing loaded to jump to, and they wait
 
 let waitingForCache = false;
+// Where the player's 0 is in the channel's own time. The player starts to count when you open it, but
+// the times in the stream are the same for everyone. Close to 0 the server counts for each viewer
+let startTime: number | null | undefined;
+function readStartTime(): number | null {
+    if (startTime === undefined) {
+        const time = isEmbeddedMpvEnabled() ? Number.parseFloat(mpvPlayerAPI.getProperty("demuxer-start-time") ?? "") : 0;
+        startTime = time > 10 ? time : null;
+    }
+    return startTime;
+}
+
 let oldVideoAt = 0; // when another title was opened and mpv still has the last one
 const OLD_VIDEO_MS = 4_000;
 let started = true; // mpv knows the length first, and where it starts only when it really plays
@@ -52,6 +69,7 @@ function listenToPlayer(): void {
             started = false;
             seek = "none";
             oldVideoAt = 0;
+            startTime = undefined;
         } else if (change?.name === "time-pos") {
             started = true;
             if (seek !== "done") return;
@@ -142,6 +160,11 @@ export class Sync {
     private off = 0; // how far the others are ahead, in seconds
     private lostSince = 0;
     private lostShown: number | null = null;
+    private loadedAt = 0;
+    private grew = false; // it got longer while it played, so it's live
+    private base = 0; // live: add this to our position for the room's
+    private free = false; // live, but nothing to compare the position with
+    private shortSince = 0;
     public onLost: () => void = () => {};
     public shift = 0; // our video is this much later than the others', for another cut
 
@@ -164,6 +187,16 @@ export class Sync {
         this.setRate(getVideo(), this.room.playback.rate);
         setSpeedForPage(null);
         setPageAnimation(true);
+    }
+
+    // add this to the room's position for ours
+    private get offset(): number {
+        return this.shift - this.base;
+    }
+
+    private isOver(): boolean {
+        const { playback } = this.room;
+        return !playback.live && this.length > 0 && positionOf(playback) > this.length * OVER;
     }
 
     // Is there something to go to? Only what the host or a co-host has open, when the host is in charge.
@@ -201,7 +234,8 @@ export class Sync {
         this.tries = 1;
         const run = playback.playing && !playback.hold && !playback.fresh;
         this.landing = run ? clock() : 0;
-        this.moveTo(video, positionOf(playback) + (run ? this.seekCost * playback.rate : 0));
+        const target = positionOf(playback) + (run ? this.seekCost * playback.rate : 0);
+        this.moveTo(video, playback.live ? Math.min(target, this.liveEnd(video)) : target);
         this.showLost();
     }
 
@@ -327,7 +361,8 @@ export class Sync {
         if (!hold) this.holdSince = 0;
         else this.holdSince ||= clock();
         const ready = together && !!video && this.isReady(video);
-        room.setStatus(this.readStatus(together, ready && this.isPlaced(video)), ready ? video.duration : 0);
+        if (ready) this.lineUp(video);
+        room.setStatus(this.readStatus(together, ready && this.isPlaced(video)), ready && !room.playback.live ? video.duration : 0);
         this.track(together ? video : null);
         if (!together || !video) return;
         this.checkCuts();
@@ -347,23 +382,23 @@ export class Sync {
         if (together || this.source.turn !== turn || !room.isHost || !room.rules.hostOnly) this.leftSince = 0;
         else {
             this.leftSince ||= clock();
-            const over = this.length > 0 && positionOf(room.playback) > this.length * OVER;
             if (clock() - this.leftSince < LEFT_MS || this.announcing || this.following) return;
             this.leftSince = Infinity; // only once, a co-host can go on with it
-            if (playing && !hold && !fresh && !over && this.othersWatch()) room.setPlayback({ hold: true });
+            if (playing && !hold && !fresh && !this.isOver() && this.othersWatch()) room.setPlayback({ hold: true });
         }
     }
 
     private track(video: HTMLVideoElement | null): void {
         const { playback, rules, isHost } = this.room;
         const target = positionOf(playback);
-        const over = !!video && target + this.shift > video.duration - 1;
+        const over = !!video && !playback.live && target + this.shift > video.duration - 1;
         if (!video || !this.loaded || playback.fresh || over || (rules.hostOnly && isHost)) {
             this.lostSince = 0;
             if (!video || over) this.apart = false;
         } else {
-            this.off = target - (video.currentTime - this.shift);
-            if (playback.hold || Math.abs(this.off) < LOST_S) this.lostSince = 0;
+            this.off = target - (video.currentTime - this.offset);
+            // live lines up by itself, or can't
+            if (playback.live || playback.hold || Math.abs(this.off) < LOST_S) this.lostSince = 0;
             else this.lostSince ||= clock();
             if (Math.abs(this.off) > LOST_S && !playback.hold) this.inStep = false;
         }
@@ -403,10 +438,12 @@ export class Sync {
         const { playback } = this.room;
         const still = playback.hold || !playback.playing;
         if (!still || playback.fresh || !this.loaded) return !still || playback.fresh;
-        const target = playback.pos + this.shift;
+        const target = playback.pos + this.offset;
         // mpv needs a moment before it even says that it's seeking
         if (!video.paused || video.seeking || waitingForCache || isSettling()) return false;
-        return Math.abs(target - video.currentTime) <= PLACED_S || target > video.duration - 1 || (this.seekedFor === this.change && this.tries > 1);
+        // the part they're at still has to come in
+        if (playback.live && target > video.duration - 1) return !playback.hold || clock() - this.holdSince > LIVE_COMING_MS;
+        return Math.abs(target - video.currentTime) <= PLACED_S || target < 0 || target > video.duration - 1 || (this.seekedFor === this.change && this.tries > 1);
     }
 
     private get change(): string {
@@ -437,7 +474,7 @@ export class Sync {
         const pos = video.currentTime;
         const moving = !video.paused && !waitingForCache && !video.seeking;
         if (!moving || pos !== this.position.pos) this.position = { pos, at: now };
-        return (moving ? pos + Math.min(600, now - this.position.at) / 1000 * video.playbackRate : pos) - this.shift;
+        return (moving ? pos + Math.min(600, now - this.position.at) / 1000 * video.playbackRate : pos) - this.offset;
     }
 
     private watch(video: HTMLVideoElement): void {
@@ -448,7 +485,10 @@ export class Sync {
             if (this.last) this.last.at = now; // it doesn't move, compare again when it's done
             return;
         }
-        if (!this.loaded) this.start(video, pos);
+        if (!this.loaded) {
+            this.start(video, pos);
+            if (room.playback.live) return; // our position in the channel's time comes with the next tick
+        }
         if (this.landing) {
             this.seekCost = this.seekCost * 0.4 + Math.min(10, (now - this.landing) / 1000) * 0.6;
             this.landing = 0;
@@ -465,6 +505,7 @@ export class Sync {
             if (off > 1 || paused === run) return;
             this.apart = false; // back by themselves
         }
+        if (this.checkLive(video)) return;
         this.goOn();
         this.apply(video, pos);
         if (room.playback.hold && this.last) this.last.paused = video.paused;
@@ -476,6 +517,9 @@ export class Sync {
         const { by, fresh } = room.playback;
         this.loaded = true;
         this.length = video.duration;
+        this.loadedAt = clock();
+        this.grew = false;
+        this.shortSince = 0;
         // still our own correction, or the speed the user has
         const rate = Math.abs(video.playbackRate - this.rate) < 0.001 ? room.playback.rate : video.playbackRate;
         this.rate = video.playbackRate;
@@ -486,7 +530,9 @@ export class Sync {
                 pos = 0;
                 this.moveTo(video, 0);
             }
-            room.setPlayback({ pos, fresh: false, playing: true, rate, hold: room.rules.wait && this.othersOn });
+            // a channel doesn't wait, the others line up with it when they have it
+            const live = this.readLive(video);
+            room.setPlayback({ pos, fresh: false, playing: true, rate: live ? 1 : rate, hold: !live && room.rules.wait && this.othersOn, ...live });
         }
     }
 
@@ -541,7 +587,12 @@ export class Sync {
             setTimeout(() => this.tick(), Math.min(early, 500) + 1);
             if (video.paused) return;
         }
-        const run = playback.playing && !playback.hold && !playback.fresh && early <= 0;
+        // live can't always go back, so someone who's ahead waits for the others
+        const target = positionOf(playback, now);
+        const ahead = playback.live && !this.free && playback.playing && !playback.hold ? pos - target : 0;
+        const waits = ahead > (video.paused ? 0.05 : 1);
+        const run = playback.playing && !playback.hold && !playback.fresh && early <= 0 && !waits;
+        if (waits && ahead < 0.5) setTimeout(() => this.tick(), ahead * 1000);
         if (video.paused === run) {
             // first, the player answers right away and it would look like the user did it
             this.last = { pos, at: now, paused: !run };
@@ -552,10 +603,13 @@ export class Sync {
         }
         // the position isn't right yet just after a jump
         if (playback.fresh || now < this.movedUntil) return;
-        const target = positionOf(playback, now);
-        if (target + this.shift > video.duration - 1) return this.setRate(video, playback.rate); // over, Stremio goes on by itself
+        if (playback.live && run && !this.free) return this.chase(video, pos, target);
+        const spot = target + this.offset;
+        // past the end Stremio goes on by itself, and live can't go to what isn't loaded
+        const out = spot > video.duration - 1 || (playback.live && spot < 0);
+        if (this.free || waits || out) return this.setRate(video, playback.rate);
         // when it stands still there's nothing to work out
-        const off = target - (run ? pos : video.currentTime - this.shift);
+        const off = target - (run ? pos : video.currentTime - this.offset);
         // a jump has to be worth the loading, closer than that we only change the speed
         // someone who just came may jump twice, now we know how long it takes here
         const joining = run && !this.inStep;
@@ -568,13 +622,81 @@ export class Sync {
             // it goes on while we load
             return this.moveTo(video, target + (run ? this.seekCost * playback.rate : 0));
         }
+        if (run && Math.abs(off) < 0.6) this.inStep = true;
+        this.nudge(video, run ? off : 0);
+    }
+
+    // a little faster or slower until it's right
+    private nudge(video: HTMLVideoElement, off: number): void {
+        const { playback } = this.room;
         const size = Math.abs(off);
-        if (run && size < 0.6) this.inStep = true;
-        if (!run || size < 0.025) this.setRate(video, playback.rate);
+        if (size < 0.025) this.setRate(video, playback.rate);
         else if (size > 0.06 || Math.sign(off) !== Math.sign(this.rate - playback.rate)) {
             const change = size > 0.06 ? Math.min(0.12, Math.max(0.02, Math.round(size * 20) / 50)) : 0;
             this.setRate(video, playback.rate * (1 + Math.sign(off) * change));
         }
+    }
+
+    // the last spot we can go to, in the room's time
+    private liveEnd(video: HTMLVideoElement): number {
+        return video.duration - LIVE_EDGE_S - this.offset;
+    }
+
+    // null when it isn't live
+    private readLive(video: HTMLVideoElement): Pick<Playback, "live" | "pos"> | null {
+        const isTv = this.room.playback.title?.type === "tv" && clock() - this.loadedAt < LIVE_GUESS_MS;
+        if (!this.grew && !isTv) return null;
+        const start = readStartTime();
+        return { live: start === null ? "own" : "clock", pos: video.currentTime + (start ?? 0) };
+    }
+
+    // The host says if it's live. True when that changed
+    private checkLive(video: HTMLVideoElement): boolean {
+        const { room } = this;
+        const { playback } = room;
+        if (!room.isHost || playback.fresh) return false;
+        this.grew ||= video.duration > this.length + 1;
+        const { live, pos } = this.readLive(video) ?? { live: "" as const, pos: video.currentTime };
+        if (live === playback.live && (live !== "clock" || Math.abs(positionOf(playback) - pos) < LIVE_REACH_S)) return false;
+        this.last = null;
+        room.setPlayback({ live, pos });
+        return true;
+    }
+
+    private lineUp(video: HTMLVideoElement): void {
+        const { playback, isHost } = this.room;
+        const off = positionOf(playback) - video.currentTime;
+        const start = playback.live === "clock" ? readStartTime() : null;
+        const shared = start !== null && (isHost || Math.abs(off - start) < LIVE_REACH_S);
+        this.free = !!playback.live && !shared;
+        // without a shared time we're always right where we are, only play and pause count
+        const base = !playback.live ? 0 : shared ? start : off;
+        if (Math.abs(base - this.base) > 0.3) this.last = null; // or it looks like a skip
+        this.base = base;
+    }
+
+    // Live and playing: jump ahead as far as it's loaded, the rest with the speed
+    private chase(video: HTMLVideoElement, pos: number, target: number): void {
+        const { room } = this;
+        const now = clock();
+        const off = target - pos;
+        const end = this.liveEnd(video);
+        const goal = Math.min(target + this.seekCost * room.playback.rate, end);
+        if (off > 1 && goal - pos > 1 && (this.seekedFor !== this.change || now - this.seekedAt > SEEK_AGAIN_MS)) {
+            this.seekedFor = this.change;
+            this.landing = now;
+            return this.moveTo(video, goal);
+        }
+        if (Math.abs(off) < 0.6) this.inStep = true;
+        // going faster would only use up what's loaded
+        this.nudge(video, off > 0 && pos > end ? 0 : off);
+        if (off < LIVE_EDGE_S || target < end) this.shortSince = 0;
+        else this.shortSince ||= now;
+        if (!this.shortSince || now - this.shortSince < LIVE_SHORT_MS) return;
+        // the others have a part that didn't get to us yet: they go back to where we are
+        this.shortSince = 0;
+        this.stalls = [...this.stalls.filter(at => now - at < SLOW_MS), now];
+        if (room.rules.wait && off < 10 && this.stalls.length <= SLOW_STALLS) room.setPlayback({ hold: true, pos: pos - 1 });
     }
 
     private moveTo(video: HTMLVideoElement, target: number): void {
@@ -588,7 +710,7 @@ export class Sync {
         // when the others wait anyway it has loaded before it goes on
         if (!video.paused) this.noStallUntil = now + 6_000;
         this.last = null;
-        video.currentTime = Math.max(0, target + this.shift);
+        video.currentTime = Math.max(0, target + this.offset);
     }
 
     private setRate(video: HTMLVideoElement | null, rate: number): void {
@@ -605,7 +727,7 @@ export class Sync {
         const now = clock();
         this.readyAt = 0;
         this.now(video); // it stands still, don't count that time later
-        if (video.seeking || this.apart) return; // a jump that takes long, we don't know yet where it goes
+        if (video.seeking || this.apart || (this.free && !room.isHost)) return; // a jump that takes long, we don't know yet where it goes
         const leads = room.rules.hostOnly && room.isHost;
         if (hold && !this.waitingFor().length) this.skipped = true;
         // someone who's still catching up doesn't stop the others
@@ -616,7 +738,7 @@ export class Sync {
             return this.notify("Your video keeps loading, so the others go on. You catch up by yourself. A smaller file may help.");
         }
         const target = positionOf(room.playback);
-        const pos = video.currentTime - this.shift;
+        const pos = video.currentTime - this.offset;
         room.setPlayback({ hold: true, pos: leads || Math.abs(pos - target) < 10 ? pos : target });
     }
 
@@ -649,7 +771,7 @@ export class Sync {
             const { name = "", label = "", file = null } = playing ?? {};
             const turn = room.playback.turn + 1;
             this.turn = `${turn} ${key}`;
-            room.setPlayback({ title: { ...opened, name, label }, file, turn, fresh: true, playing: true, hold: true, pos: 0 });
+            room.setPlayback({ title: { ...opened, name, label }, file, turn, fresh: true, playing: true, hold: true, pos: 0, live: "" });
         } finally {
             this.announcing = false;
         }
@@ -664,8 +786,9 @@ export class Sync {
         if (!file || isSameFile(file, room.playback.file)) return;
         const next = room.playback.turn + 1;
         this.turn = this.keptFor = this.source.turn = `${next} ${this.route}`;
-        const over = this.length > 0 && positionOf(room.playback) > this.length * OVER;
-        room.setPlayback({ file, turn: next, fresh: false, playing: true, hold: true, ...(over && { pos: 0 }) });
+        // a channel starts again from what's on now
+        const { live } = room.playback;
+        room.setPlayback({ file, turn: next, fresh: !!live, live: "", playing: true, hold: true, ...((live || this.isOver()) && { pos: 0 }) });
     }
 
     // we may already have the same one

@@ -10,6 +10,8 @@ const SIMILAR_MS = 6_000; // how long to look for the same file when an add-on i
 const EMPTY_MS = 5_000; // the add-ons can come later than the page
 const GIVE_UP_MS = 15_000;
 
+const FILMS = new Set(["movie", "series", "anime"]); // the rest can be live: tv, events, sports
+
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 const detailRoute = ({ type, meta, video }: Title) => `#/detail/${[type, meta, video].map(encodeURIComponent).join("/")}`;
@@ -95,7 +97,7 @@ export async function openTitle(title: Title, file: FileHint | null, current: ()
         if (!isPickingFor(title)) return "list";
         const found = await readStreams(title);
         if (!found || !current() || !isPickingFor(title)) continue;
-        const choice = chooseStream(found.streams, file);
+        const choice = chooseStream(found.streams, file, !FILMS.has(title.type));
         // another add-on may still have the same file
         if (choice && (choice.sure || !found.loading || Date.now() - start > SIMILAR_MS)) {
             await openPlayer(choice.link, title, before, current);
