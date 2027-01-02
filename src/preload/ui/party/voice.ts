@@ -1,6 +1,6 @@
-// Talking in a Watch Together room. The sound goes straight from one person to the other,
-// the room is only used to set that up.
-import { Room } from "./room";
+// The direct connections in a Watch Together room. They're made when someone joins, so the sound is there at
+// once when a microphone goes on, and the room's messages don't have to wait for the relays.
+import { Member, Room } from "./room";
 import { sendShellMessageToMain } from "../mpvShellBridge";
 import { STORAGE_KEYS } from "../../../constants";
 import { readFlag } from "../../../utils/flags";
@@ -8,6 +8,8 @@ import { readFlag } from "../../../utils/flags";
 const STUN = [{ urls: "stun:stun.cloudflare.com:3478" }]; // tells us our own address, nothing else goes there
 const GATHER_MS = 1_000;
 const RETRY_MS = [12_000, 25_000, 60_000];
+const QUIET_TRIES = 3; // while nobody talks
+const MAX_QUIET = 8; // in bigger rooms only who talks gets connected
 const LOUD = 0.015;
 const HOLD_MS = 700; // pauses between words
 const QUIETER_DB = -14;
@@ -19,7 +21,7 @@ export function readVoices(): number {
 
 export interface Signal { to: string; n: number; type: "offer" | "answer"; sdp: string }
 
-interface Peer { n: number; pc: RTCPeerConnection; sender: RTCRtpSender | null; audio: HTMLAudioElement; since: number }
+interface Peer { n: number; pc: RTCPeerConnection; sender: RTCRtpSender | null; channel: RTCDataChannel; audio: HTMLAudioElement; since: number }
 
 export class Voice {
     public readonly speaking = new Set<string>();
@@ -40,6 +42,9 @@ export class Voice {
 
     constructor(private readonly room: Room) {
         room.onSignal = (from, signal) => void this.answer(from, signal).catch(() => this.drop(from));
+        room.sendDirect = (content) => {
+            for (const { channel } of this.peers.values()) if (channel.readyState === "open") channel.send(content);
+        };
     }
 
     // how loud the others are here, 0 to 100
@@ -87,30 +92,50 @@ export class Voice {
         if (this.on && this.room.isMuted(id)) void this.setMic(false);
         for (const [other, { audio }] of this.peers) {
             if (!members.has(other)) this.drop(other);
-            else audio.muted = this.room.isMuted(other); // their app turns the mic off, this is for when it doesn't
+            else {
+                audio.muted = this.room.isMuted(other); // their app turns the mic off, this is for when it doesn't
+                this.play(other, audio);
+            }
         }
         for (const other of members.values()) {
             const peer = this.peers.get(other.id);
-            if (!peer && !this.on && !other.mic) continue;
+            const needed = this.on || other.mic;
+            if (!peer && !needed && !this.isQuiet(other)) continue;
             // one of the two calls the other, always the same one
             if (id > other.id) continue;
             const tries = this.tries.get(other.id) ?? 0;
             const failed = peer && peer.pc.connectionState !== "connected" && performance.now() - peer.since > RETRY_MS[Math.min(tries, RETRY_MS.length) - 1];
+            if (!needed && tries >= QUIET_TRIES && peer?.pc.connectionState !== "connected") continue;
             if (!peer || failed) void this.call(other.id).catch(() => {});
         }
-        const busy = this.on || this.peers.size > 0;
-        if (busy && !this.timer) this.timer = setInterval(() => this.listen(), 120);
-        if (!busy && this.timer) {
-            clearInterval(this.timer);
-            this.timer = null;
-            this.setGain(0);
-        }
+        if (this.isBusy && !this.timer) this.timer = setInterval(() => this.listen(), 120);
+    }
+
+    private get isBusy(): boolean {
+        return this.on || [...this.peers.keys()].some(id => this.room.members.get(id)?.mic);
+    }
+
+    // connected without anyone talking
+    private isQuiet(other: Member): boolean {
+        return other.direct && this.room.members.size < MAX_QUIET;
+    }
+
+    // the sound output is only open while their microphone is on
+    private play(id: string, audio: HTMLAudioElement): void {
+        const on = !!this.room.members.get(id)?.mic && !!audio.srcObject;
+        if (on && audio.paused) void audio.play().catch(() => {});
+        else if (!on && !audio.paused) audio.pause();
     }
 
     public stop(): void {
         this.stopped = true;
         this.closeMic();
-        for (const id of [...this.peers.keys()]) this.drop(id);
+        for (const { pc, audio } of this.peers.values()) {
+            audio.srcObject = null;
+            setTimeout(() => pc.close(), 400); // so the goodbye still gets out
+        }
+        this.peers.clear();
+        this.room.sendDirect = () => {};
         if (this.timer) clearInterval(this.timer);
         this.setGain(0);
     }
@@ -138,12 +163,14 @@ export class Voice {
     private open(id: string, n: number): Peer {
         this.drop(id);
         const pc = new RTCPeerConnection({ iceServers: STUN });
-        const peer: Peer = { n, pc, sender: null, audio: new Audio(), since: performance.now() };
+        const channel = pc.createDataChannel("room", { negotiated: true, id: 0, ordered: false });
+        channel.onmessage = ({ data }) => this.room.receiveDirect(id, data);
+        const peer: Peer = { n, pc, sender: null, channel, audio: new Audio(), since: performance.now() };
         peer.audio.volume = this.volume;
         peer.audio.muted = this.room.isMuted(id);
         pc.ontrack = ({ track }) => {
             peer.audio.srcObject = new MediaStream([track]);
-            void peer.audio.play().catch(() => {});
+            this.play(id, peer.audio);
         };
         pc.onconnectionstatechange = () => {
             if (pc.connectionState === "connected") this.tries.set(id, 1);
@@ -169,7 +196,7 @@ export class Voice {
             if (peer?.n === n && peer.pc.signalingState === "have-local-offer") await peer.pc.setRemoteDescription({ type, sdp });
             return;
         }
-        if (from > this.room.id || this.peers.get(from)?.n === n || (!this.on && !this.room.members.get(from)?.mic)) return;
+        if (from > this.room.id || this.peers.get(from)?.n === n || !this.accepts(from)) return;
         const peer = this.open(from, n);
         const { pc } = peer;
         await pc.setRemoteDescription({ type, sdp });
@@ -182,6 +209,11 @@ export class Voice {
         await gathered(pc);
         this.tell(from, peer, "answer");
         this.update();
+    }
+
+    private accepts(from: string): boolean {
+        const other = this.room.members.get(from);
+        return this.on || (!!other && (other.mic || this.isQuiet(other)));
     }
 
     private tell(id: string, { n, pc }: Peer, type: Signal["type"]): void {
@@ -209,6 +241,10 @@ export class Voice {
         const target = others && readFlag(STORAGE_KEYS.PARTY_QUIETER, true) ? QUIETER_DB : 0;
         if (target < this.gain) this.setGain(Math.max(target, this.gain - 5));
         else if (target > this.gain) this.setGain(Math.min(target, this.gain + 2));
+        if (!this.isBusy && !this.speaking.size && !this.gain && this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+        }
         if (this.timer && now % 2_000 < 120) this.update(); // calls again when it didn't work
     }
 
@@ -230,15 +266,9 @@ export class Voice {
 // "all" also takes out what the movie plays, where the system can do that
 async function openMic(): Promise<MediaStream> {
     const audio = { noiseSuppression: true, autoGainControl: true };
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...audio, echoCancellation: true } });
-    const track = stream.getAudioTracks()[0];
-    const able = track.getCapabilities().echoCancellation as unknown[] | undefined;
-    if (!able?.includes("all")) return stream;
     const all = { ...audio, echoCancellation: { exact: "all" } } as unknown as MediaTrackConstraints;
-    const better = await navigator.mediaDevices.getUserMedia({ audio: all }).catch(() => null);
-    if (!better) return stream;
-    track.stop();
-    return better;
+    return navigator.mediaDevices.getUserMedia({ audio: all })
+        .catch(() => navigator.mediaDevices.getUserMedia({ audio: { ...audio, echoCancellation: true } }));
 }
 
 // everything in one message, instead of one for every way to reach us

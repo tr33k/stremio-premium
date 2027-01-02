@@ -24,13 +24,15 @@ const STYLES = `
 .${MIC}[hidden] { display: none !important; }
 .${CLASS} span:empty { display: none; }
 .${CLASS}[data-on="wait"] { padding: 0 1rem 0 0.75rem; }
+/* new messages in the chat */
+.${CLASS}[data-unread]::after { content: ""; position: absolute; bottom: 0.5rem; left: 0.5rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--success-color, #71e3cd); }
 /* how many are in the room */
 .${CLASS}[data-on="yes"] span { position: absolute; top: 0.3rem; right: 0.3rem; box-sizing: border-box; min-width: 1.25rem; height: 1.25rem; padding: 0 0.3rem; border-radius: 1.25rem; background: var(--accent-background-color, #7b5bf5); color: var(--accent-foreground-color, #fff); font-size: 0.8rem; font-weight: 700; line-height: 1.25rem; text-align: center; }
 `;
 
 type Panel = typeof import("./partyPanel");
 let panel: Panel | null = null;
-let state: { on: "" | "yes" | "wait"; text: string; mic: boolean } = { on: "", text: "", mic: false };
+let state: { on: "" | "yes" | "wait"; text: string; mic: boolean; unread: boolean } = { on: "", text: "", mic: false, unread: false };
 
 function load(): Panel {
     if (!panel) {
@@ -52,6 +54,9 @@ function show(group: HTMLElement): void {
     mic.setAttribute("aria-label", mic.title);
     if (state.on) button.dataset.on = state.on;
     else delete button.dataset.on;
+    button.toggleAttribute("data-unread", state.unread);
+    button.title = state.unread ? "Watch Together, new messages" : "Watch Together";
+    button.setAttribute("aria-label", button.title);
     const label = button.querySelector("span")!;
     if (label.textContent !== state.text) label.textContent = state.text;
 }
@@ -75,8 +80,6 @@ function addButtons(): void {
         const button = document.createElement("button");
         button.type = "button";
         button.className = CLASS;
-        button.title = "Watch Together";
-        button.setAttribute("aria-label", "Watch Together");
         button.innerHTML = `${PEOPLE_ICON}<span></span>`;
         button.addEventListener("click", (e) => {
             e.preventDefault(); // togglePanel does what the browser would

@@ -11,6 +11,7 @@ import { Voice, readVoices } from "./voice";
 import { showCatchUp, showCountdown } from "./overlay";
 import { evalWithin } from "../stremioCore";
 import { MIC_ICON } from "./partyButton";
+import { Chat, chatStyles, createAvatar } from "./chat";
 import { Person, photoUrl, readPerson } from "./person";
 
 const CLASS = "enhanced-party";
@@ -129,15 +130,18 @@ body.${CLASS}-beside { width: calc(100% - var(--${CLASS}-panel)); transform: tra
 .${CLASS} footer { flex: none; display: flex; justify-content: center; gap: 1.1rem; padding: 1rem 1rem 1.6rem; }
 .${CLASS} footer button { flex: none; width: 4rem; height: 4rem; border-radius: 50%; background: var(--card); }
 .${CLASS} footer button:hover:not(:disabled) { background: var(--card-hover); }
-.${CLASS} footer .mic[aria-pressed="true"], .${CLASS} footer .gear[aria-expanded="true"] { background: var(--text); color: var(--base); }
+.${CLASS} footer .mic[aria-pressed="true"], .${CLASS} footer .gear[aria-expanded="true"], .${CLASS} footer .talk[aria-pressed="true"] { background: var(--text); color: var(--base); }
 .${CLASS} footer .quit { background: var(--danger); color: var(--base); }
 .${CLASS} footer .quit:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 85%, var(--text)); }
+${chatStyles(`.${CLASS}`)}
+.${CLASS} footer button { position: relative; }
+.${CLASS} footer .count { position: absolute; top: -0.1rem; right: -0.1rem; box-sizing: border-box; min-width: 1.4rem; padding: 0 0.35rem; border-radius: 1.4rem; background: var(--main); color: var(--on-main); font-size: 0.8rem; font-weight: 700; line-height: 1.4rem; box-shadow: 0 0 0 0.16rem var(--base); }
 @media (prefers-reduced-motion: reduce) { .${CLASS}:popover-open, .${CLASS} .switch, .${CLASS} .switch::after { animation: none !important; } }
 `;
 
 const STATUS_TEXT: Record<Status, string> = { ready: "Watching", loading: "Loading", picking: "Choosing", away: "Away", apart: "Not in sync" };
 
-type ButtonState = { on: "" | "yes" | "wait"; text: string; mic: boolean };
+type ButtonState = { on: "" | "yes" | "wait"; text: string; mic: boolean; unread: boolean };
 let setButton: (state: ButtonState) => void = () => {};
 let buttonState = "";
 let sessionKey = "";
@@ -146,10 +150,13 @@ const PICTURE_TRIES = 5;
 const PICTURE_RETRY_MS = 2_000;
 
 let managingRoom = false;
+let chat: Chat | null = null;
+let chatting = false; // the window shows the chat
 let transferring = false; // choosing who gets the room
 const icon = (path: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const VIDEO_ICON = icon('<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 20.5h8"/>');
 const OPTIONS_ICON = icon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>');
+const CHAT_ICON = icon('<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 9.5h8M8 13h5"/>');
 const PLUS_ICON = icon('<path d="M12 5v14M5 12h14"/>');
 const LEAVE_ICON = icon('<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"/>');
 const CLOSE_ICON = icon('<path d="M6 6l12 12M18 6L6 18"/>');
@@ -200,8 +207,8 @@ function addInput(parent: HTMLElement, name: string, placeholder: string, value:
 
 // closing the app or reloading: the others shouldn't wait for us
 window.addEventListener("pagehide", () => {
-    voice?.stop();
     room?.leave();
+    voice?.stop();
 });
 
 // Who left or reloaded the page comes back as the same person, or they'd lose their role and a mute.
@@ -233,6 +240,16 @@ function enter(code: string, create: boolean, wasHost = false): void {
         const lost = sync?.lost;
         const seconds = Math.round(lost?.seconds ?? 0);
         showCatchUp(lost ? catchUpText() : "", seconds ? `${span(Math.abs(seconds))} ${seconds > 0 ? "behind" : "ahead"}` : "", () => sync?.catchUp());
+        update();
+    };
+    chat = new Chat(line => room!.say(line));
+    room.onLine = (from, line) => {
+        const { id, photo, rules, members } = room!;
+        const author = from === id ? { name: ownName(), photo } : members.get(from)!;
+        const role = rules.host === from ? "host" : room!.leads(from) ? "co" : "";
+        chat!.add({ id: from, name: author.name, photo: author.photo, role }, line);
+        if (isOpen() && chatting) return;
+        chat!.unread++;
         update();
     };
     voice = new Voice(room);
@@ -274,10 +291,11 @@ export function rejoin(): void {
 }
 
 function close(): void {
-    voice?.stop();
     sync?.stop();
     room?.leave();
-    room = sync = voice = null;
+    voice?.stop();
+    room = sync = voice = chat = null;
+    chatting = false;
     showCountdown(0);
     showCatchUp("", "", () => {});
 }
@@ -347,9 +365,8 @@ function buildTop(root: HTMLElement, title: string, text: string, url = "", abov
 
 // a photo, or the first letter in a colour of their own
 function addAvatar(parent: HTMLElement, id: string, name: string, photo: string): HTMLElement {
-    const avatar = el(parent, "span", "avatar", [...name][0]?.toUpperCase() ?? "");
-    avatar.style.setProperty("--hue", String((Number.parseInt(id.slice(0, 4), 16) || 250) % 360));
-    avatar.setAttribute("aria-hidden", "true");
+    const avatar = createAvatar(id, name);
+    parent.append(avatar);
     if (photo) addPicture(avatar, `photo ${id}`, photoUrl(photo));
     return avatar;
 }
@@ -383,7 +400,7 @@ function buildStart(root: HTMLElement): void {
     code.addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
     addButton(content, "main second", "Join", join);
     const message = el(content, "p", "note error");
-    el(el(root, "div", "bottom"), "p", "note", "The room sees your name and photo. Messages are encrypted and go through public relays. The relays, and with voice also your friends, can see your IP address.");
+    el(el(root, "div", "bottom"), "p", "note", "The room sees your name and photo. Messages are encrypted and go through public relays. The relays and the others in the room can see your IP address.");
 }
 
 const span = (seconds: number) => seconds < 60 ? `${Math.round(seconds)} s` : `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")} min`;
@@ -478,7 +495,7 @@ function addActions(list: HTMLElement, id: string): void {
 }
 
 function addTransfer(list: HTMLElement): void {
-    const members = [...room!.members.values()];
+    const members = room!.order.flatMap(id => room!.members.get(id) ?? []);
     const row = addButton(list, "row", "", () => {
         transferring = !transferring;
         update();
@@ -644,6 +661,24 @@ function copyCode(button: HTMLElement): void {
     void navigator.clipboard.writeText(room!.code).then(() => { button.textContent = "Copied"; });
 }
 
+// what there is to do right now
+function addMain(parent: HTMLElement): void {
+    if (sync!.lost) addButton(parent, "main", catchUpText(), () => sync?.catchUp());
+    if (sync!.canJoin && room!.status !== "picking") addButton(parent, "main", "Go to the video", () => sync?.join());
+    if (sync!.canCount) addButton(parent, "main", "Start with 3-2-1", () => sync?.count());
+}
+
+function buildChat(root: HTMLElement): void {
+    const { title, text } = headline();
+    addIcon(root, "close", CLOSE_ICON, "Close", () => panel?.hidePopover());
+    const top = el(root, "div", "chat-top");
+    el(top, "b", "", "Live chat");
+    el(top, "small", "", [title, text].filter(Boolean).join(" · "));
+    addMain(el(root, "div", "chat-main"));
+    chat!.addTo(root);
+    buildFooter(root);
+}
+
 function buildRoom(root: HTMLElement): void {
     const top = headline();
     const { code, name, photo, id, status, members, rules, mic, mayManage } = room!;
@@ -655,13 +690,10 @@ function buildRoom(root: HTMLElement): void {
         el(times, "span");
         el(times, "span");
     }
-    if (sync!.lost) addButton(content, "main", catchUpText(), () => sync?.catchUp());
-    if (sync!.canJoin && status !== "picking") addButton(content, "main", "Go to the video", () => sync?.join());
-    if (sync!.canCount) addButton(content, "main", "Start with 3-2-1", () => sync?.count());
+    addMain(content);
 
     const people = el(content, "div", "people");
-    addMember(people, { id, name, photo, status, mic }, true);
-    for (const member of members.values()) addMember(people, member, false);
+    for (const each of room!.order) addMember(people, members.get(each) ?? { id, name, photo, status, mic }, each === id);
     if (mayManage) {
         const invite = addButton(people, "member invite", "", () => copyCode(copied));
         invite.title = "Copy the room code";
@@ -700,6 +732,11 @@ function buildRoom(root: HTMLElement): void {
     }
     if (mic) el(content, "p", "note", "Use headphones, or the others may hear your video.");
 
+    buildFooter(root);
+}
+
+function buildFooter(root: HTMLElement): void {
+    const { id, mic } = room!;
     const footer = el(root, "footer");
     const muted = room!.isMuted(id);
     const micButton = addIcon(footer, "mic", MIC_ICON, muted ? "Muted by the host" : mic ? "Turn your microphone off (M)" : "Turn your microphone on (M)", () => toggleMic());
@@ -707,7 +744,18 @@ function buildRoom(root: HTMLElement): void {
     micButton.dataset.focus = "mic";
     micButton.setAttribute("aria-pressed", String(mic));
     micButton.disabled = muted;
+    const { unread } = chat!;
+    const talk = addIcon(footer, "talk", CHAT_ICON, chatting ? "Close the chat" : "Live chat", () => {
+        chatting = !chatting;
+        managingRoom = transferring = false;
+        update();
+        if (chatting) chat?.input.focus();
+    });
+    talk.dataset.focus = "talk";
+    talk.setAttribute("aria-pressed", String(chatting));
+    if (unread) el(talk, "span", "count", unread > 99 ? "99+" : String(unread));
     addIcon(footer, "gear", OPTIONS_ICON, "Room options", () => {
+        chatting = false;
         managingRoom = !managingRoom;
         transferring = false;
         update();
@@ -720,10 +768,13 @@ function buildRoom(root: HTMLElement): void {
 function describe(): string {
     if (!room) return `start ${JSON.stringify(person)}`;
     const { members, rules, status, id, mic } = room;
-    return JSON.stringify([id, managing, managingRoom, transferring, room.name, room.photo, [...pictures.values()].join(""), headline(), status, mic, rules, sync!.canJoin, sync!.isWaiting, !!sync!.lost, sync!.canCount, sync!.shift, sync!.otherCuts, readFlag(STORAGE_KEYS.PARTY_QUIETER, true), [...members.values()].map(m => [m.id, m.name, m.photo, m.status, m.mic])]);
+    // building it again interrupts who's typing, so only for what the chat shows
+    if (chatting) return JSON.stringify([id, "chat", headline(), mic, room.isMuted(id), status === "picking", sync!.canJoin, !!sync!.lost, sync!.canCount, rules.hostOnly]);
+    return JSON.stringify([id, chat!.unread, managing, managingRoom, transferring, room.name, room.photo, [...pictures.values()].join(""), headline(), status, mic, rules, sync!.canJoin, sync!.isWaiting, !!sync!.lost, sync!.canCount, sync!.shift, sync!.otherCuts, readFlag(STORAGE_KEYS.PARTY_QUIETER, true), room.order, [...members.values()].map(m => [m.id, m.name, m.photo, m.status, m.mic])]);
 }
 
 function update(): void {
+    if (chat && chatting && isOpen()) chat.unread = 0;
     updateButton();
     if (sliding || !panel || !isOpen()) return;
     const next = describe();
@@ -733,6 +784,7 @@ function update(): void {
     const top = document.createElement("div");
     setVideoSlider = progress = null;
     if (!room) buildStart(top);
+    else if (chatting) buildChat(top);
     else buildRoom(top);
     const scrolled = panel.querySelector(".body")?.scrollTop ?? 0;
     panel.replaceChildren(top);
@@ -742,12 +794,13 @@ function update(): void {
 }
 
 function readButton(): ButtonState {
-    if (!room) return { on: "", text: "", mic: false };
+    if (!room) return { on: "", text: "", mic: false, unread: false };
     const { playback, members, connected, mic, isHost, rules } = room;
-    if (!connected) return { on: "wait", text: "Connecting", mic };
-    if (rules.host && !isHost && sync!.isWaiting) return { on: "wait", text: "Waiting for host", mic };
+    const unread = chat!.unread > 0;
+    if (!connected) return { on: "wait", text: "Connecting", mic, unread };
+    if (rules.host && !isHost && sync!.isWaiting) return { on: "wait", text: "Waiting for host", mic, unread };
     const waiting = playback.title && playback.hold ? waitingNames() : "";
-    return waiting ? { on: "wait", text: `Waiting for ${waiting}`, mic } : { on: "yes", text: String(members.size + 1), mic };
+    return waiting ? { on: "wait", text: `Waiting for ${waiting}`, mic, unread } : { on: "yes", text: String(members.size + 1), mic, unread };
 }
 
 function updateButton(): void {

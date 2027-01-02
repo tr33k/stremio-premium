@@ -27,6 +27,7 @@ import { downloadsAPI } from "./api/downloads";
 import { pluginLogger } from "./api/pluginLogger";
 import Helpers from "../utils/Helpers";
 import { setupPartyButton } from "./ui/party/partyButton";
+import { setupSearchSuggestions } from "./ui/searchSuggestions";
 import { setupMpvShellBridge, isEmbeddedMpvEnabled } from "./ui/mpvShellBridge";
 import { setupTransparencyBridge } from "./ui/transparencyBridge";
 import { setupVideoBridge, ensureBridgeVideo } from "./ui/videoBridge";
@@ -155,6 +156,7 @@ window.addEventListener("load", () => {
     setupDownloadedRow();
     setupDownloadsNav();
     setupPartyButton();
+    setupSearchSuggestions();
     // kids lock was removed, drop what it left behind
     for (const key of ["enhanced_kids_profiles", "enhanced_kids_ratings", "enhanced_kids_active_last"]) localStorage.removeItem(key);
     setupHideToTray();

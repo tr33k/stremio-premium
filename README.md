@@ -28,9 +28,10 @@ Stremio Premium is a fork of [Stremio Enhanced](https://github.com/REVENGE977/st
 | --- | --- |
 | [Player info](#player-info) | Quality, audio, subtitles, download speed and end time |
 | [Skip buttons](#skip-intro-recap-and-credits) | Skip intros, recaps and credits with a click, or intros and recaps automatically |
+| [Search](#search) | Suggestions with posters while you type |
 | [Stream list](#stream-list) | Streams as cards, with filters and sorting |
 | [Downloads](#downloads) | Save videos, pause and continue, and watch offline |
-| [Watch Together](#watch-together) | Rooms with synced playback and voice chat |
+| [Watch Together](#watch-together) | Rooms with synced playback, live chat and voice chat |
 | [Subtitle styles](#subtitle-styles) | Four looks for add-on subtitles |
 | [Night mode](#night-mode) | Evens out loud and quiet parts |
 | [Clear Cache](#clear-cache) | Frees the disk space used by watched streams |
@@ -51,6 +52,10 @@ Click the button to skip, or × to keep watching. The parts you can skip are als
 ![The Skip credits button above the seek bar, with the credits marked on it](./images/screenshots/skip-credits.jpg)
 
 The times come from the file's chapters and from free databases that viewers fill in. [How skipping works](#how-skipping-works) explains how they are chosen and when they can be wrong.
+
+### Search
+
+Suggestions show the poster, year and IMDb rating, and open the title directly. Small typos are fine. Popular titles come from Stremio's own list and show up at once. New and little-known ones come from Cinemeta a moment later. Enter searches all your add-ons, as before.
 
 ### Stream list
 
@@ -94,12 +99,19 @@ Click the people icon in the top bar, create a room and send the code to your fr
 - **Transfer room** in the room options makes someone else the host.
 - A 3-2-1 start begins the video for everyone at once.
 
+**Live chat**
+
+- The chat button at the bottom of the panel opens it next to the video. New messages come in at the bottom.
+- The host's and co-hosts' names are highlighted.
+- A dot on the people icon shows that there are new messages.
+- Messages are encrypted and aren't saved. People who join later don't see what was written before.
+
 **Voice chat**
 
 - The mic button is next to the people icon, and the panel shows who's talking.
 - Voices and the video have their own volume, and the video gets quieter while someone talks.
 - Use headphones, or the others may hear your video.
-- Voice doesn't work on every network, because there's no server to help when two people can't reach each other directly.
+- Voice doesn't work on every network, because there's no server to help when two people can't reach each other directly. Chat and sync still work then, through the relays.
 
 **What everyone needs**
 
@@ -216,9 +228,10 @@ There's no account and no server for this app. Besides Stremio and your add-ons,
 | --- | --- | --- |
 | Skip times | IntroDB, TheIntroDB and SkipDB, and AniSkip for anime | The title's ID, the season and episode, and the length of the video |
 | Age ratings | Tiffara (for IMDb's ratings), Wikidata, and Kitsu for anime | The title's ID |
+| Search suggestions | Cinemeta, Stremio's own catalog | What you type in the search field |
 | Matching anime IDs | ani.zip and arm.haglund.dev | The title's ID |
 | Watch Together | Public Nostr relays | Messages encrypted with the room code |
-| Voice chat | A Cloudflare server that helps people find each other | Nothing besides your IP address |
+| Direct connections in Watch Together | A Cloudflare server that helps people find each other | Nothing besides your IP address |
 | Updates, marketplace and shaders | GitHub | Nothing besides your IP address |
 
 Like every website you open, these services can see your IP address. Nothing about your Stremio account is sent to them. FFmpeg is downloaded once if you don't have it. Themes and plugins you install can contact other services.
@@ -227,7 +240,7 @@ In Watch Together:
 
 - The relays can't see what you watch.
 - Stream links are never sent.
-- Voice goes directly between the people in the room, so they can see each other's IP address.
+- People in a room are connected directly, for voice and faster messages, so they can see each other's IP address. Only join rooms of people you trust.
 
 ## Build from source
 
